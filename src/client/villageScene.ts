@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MAX_STUDENTS, PLOT_D, PLOT_W, WALK_SPEED } from '../shared/constants';
+import { stepMover, type Mover, type MoveInput } from '../shared/movement';
+import { sampleHouse } from '../shared/sampleHouse';
+import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD } from '../shared/village';
+import { backStar, Characters } from './character';
+import { FollowCamera } from './followCamera';
+import { buildPlotMesh } from './plotMesh';
+
+export type Village = {
+  player: Mover;
+  update(dt: number, input: MoveInput): void;
+  render(): void;
+  /** 화면을 그리는 크기의 비율. 1이면 화면 그대로 */
+  setScale(scale: number): void;
+  resize(): void;
+  stats(): { drawCalls: number; triangles: number };
+};
+
+const GRASS = 0x8ccf6b;
+const SAND = 0xecd9a4;
+const WATER = 0x4db3dc;
+const SKY = 0xa9dcf5;
+const ROADS = [-48, -32, -16, 0, 16, 32, 48];
+const TREES = 80;
+
+/** 3D를 쓸 수 없는 기기에서는 오류를 던진다. */
+export function createVillage(canvas: HTMLCanvasElement): Village {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(SKY);
+  scene.fog = new THREE.Fog(SKY, 60, 150);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xd8dccb, 2.7));
+  const sun = new THREE.DirectionalLight(0xfff4dc, 1.8);
+  sun.position.set(-30, 60, 40);
+  scene.add(sun);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+
+  const plots = Array.from({ length: MAX_STUDENTS }, (_, i) => sampleHouse(i));
+  const solid = makeSolid(plots);
+  const blockAt = makeBlockAt(plots);
+
+  scene.add(ground(), bridge(), ...trees());
+  const houseMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+  plots.forEach((grid, i) => {
+    const { positions, normals, colors, indices } = buildPlotMesh(grid);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    const house = new THREE.Mesh(geometry, houseMaterial);
+    const { x, z } = plotOrigin(i);
+    house.position.set(x, 0, z);
+    scene.add(house);
+  });
+
+  const people = new Characters(MAX_STUDENTS);
+  const star = backStar();
+  scene.add(people.object, star);
+
+  const start: Mover = { ...SPAWN, heading: 0 };
+  const follow = new FollowCamera(start);
+  let time = 0;
+  let scale = 1;
+
+  const village: Village = {
+    player: start,
+
+    update(dt, input) {
+      time += dt;
+      const before = village.player;
+      const now = stepMover(before, input, dt, solid);
+      village.player = now;
+      people.place(0, now, Math.hypot(now.x - before.x, now.z - before.z));
+      for (let i = 1; i < people.size; i++) people.place(i, walker(i, time), WALK_SPEED * 0.6 * dt);
+      people.commit();
+
+      star.position.set(now.x, 0, now.z);
+      star.rotation.y = -now.heading;
+      const eye = follow.update(now, dt, blockAt);
+      camera.position.set(eye.x, eye.y, eye.z);
+      // 캐릭터보다 조금 앞을 바라본다
+      camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4, now.z - Math.cos(now.heading) * 0.5);
+    },
+
+    render() {
+      renderer.render(scene, camera);
+    },
+
+    setScale(s) {
+      scale = s;
+      village.resize();
+    },
+
+    resize() {
+      const { innerWidth: w, innerHeight: h } = window;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * scale);
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    },
+
+    stats() {
+      const { calls, triangles } = renderer.info.render;
+      return { drawCalls: calls, triangles };
+    },
+  };
+  village.resize();
+  return village;
+}
+
+/** 다른 아이들: 길을 따라 네모나게 돈다 */
+function walker(i: number, time: number): Mover {
+  const left = i % (ROADS.length - 1);
+  const top = (i * 5) % (ROADS.length - 1);
+  const x0 = ROADS[left];
+  const z0 = ROADS[top];
+  const w = ROADS[Math.min(left + 1 + (i % 2), ROADS.length - 1)] - x0;
+  const d = ROADS[Math.min(top + 1 + (i % 3), ROADS.length - 1)] - z0;
+  const side = ((i % 5) - 2) * 0.5;
+  let s = (time * WALK_SPEED * 0.6 + i * 13) % (2 * (w + d));
+  if (s < w) return { x: x0 + s, z: z0 + side, heading: Math.PI / 2 };
+  s -= w;
+  if (s < d) return { x: x0 + w + side, z: z0 + s, heading: Math.PI };
+  s -= d;
+  if (s < w) return { x: x0 + w - s, z: z0 + d + side, heading: -Math.PI / 2 };
+  s -= w;
+  return { x: x0 + side, z: z0 + d - s, heading: 0 };
+}
+
+/** 바닥은 겹쳐 깜박이지 않도록 깊이를 쓰지 않고 정한 순서대로 가장 먼저 그린다. */
+function ground(): THREE.Mesh {
+  const size = (min: number, max: number) => max - min;
+  const pieces = [rect(-200, -200, 400, 400, GRASS)];
+  for (const r of ROADS) {
+    pieces.push(rect(r - 1.5, ROADS[0] - 1.5, 3, 99, SAND), rect(ROADS[0] - 1.5, r - 1.5, 99, 3, SAND));
+  }
+  pieces.push(rect(48, -1.5, 5, 3, SAND), rect(-10, -10, 20, 20, SAND), rect(-6, -6, 12, 12, 0xf5e7bd));
+  for (let i = 0; i < MAX_STUDENTS; i++) {
+    const { x, z } = plotOrigin(i);
+    pieces.push(rect(x, z, PLOT_W, PLOT_D, 0xa9d98a));
+  }
+  pieces.push(
+    rect(RIVER.minX - 0.6, -200, size(RIVER.minX, RIVER.maxX) + 1.2, 400, 0xd3bd84),
+    rect(RIVER.minX, -200, size(RIVER.minX, RIVER.maxX), 400, WATER),
+    rect(RIVER.maxX, -1.5, 14, 3, SAND),
+  );
+  const r = random(1);
+  for (let i = 0; i < 160; i++)
+    pieces.push(rect(RIVER.minX + 0.5 + r() * 6, -60 + r() * 120, 1, 0.12, 0x9adcf4));
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false });
+  const mesh = new THREE.Mesh(mergeGeometries(pieces), material);
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
+function rect(x: number, z: number, w: number, d: number, color: number): THREE.BufferGeometry {
+  return paint(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x + w / 2, 0, z + d / 2), color);
+}
+
+function box(x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
+  return paint(new THREE.BoxGeometry(w, h, d).translate(x + w / 2, y + h / 2, z + d / 2), color);
+}
+
+function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+  const { r, g: green, b } = new THREE.Color(color);
+  const colors = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < colors.length; i += 3) colors.set([r, green, b], i);
+  return g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
+/** 반 전체가 함께 지을, 짓다 만 다리 */
+function bridge(): THREE.Mesh {
+  const parts: THREE.BufferGeometry[] = [];
+  const planks = (RIVER.maxX - RIVER.minX) / 0.5;
+  for (let i = 0; i < planks; i++)
+    if (i < 9 || i > 14) parts.push(box(RIVER.minX + i * 0.5, 0.05, -1.5, 0.44, 0.15, 3, 0xc99a5e));
+  for (const z of [-1.6, 1.45]) {
+    for (const x of [0, 2, 4.2, 7.8]) parts.push(box(RIVER.minX + x, 0, z, 0.18, 1.1, 0.18, 0xa9764a));
+    parts.push(box(RIVER.minX, 0.85, z + 0.03, 4.3, 0.12, 0.12, 0xa9764a));
+  }
+  return new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ vertexColors: true }));
+}
+
+/** 마을 둘레와 강 건너 숲. 걸어갈 수 없는 곳에만 심는다. */
+function trees(): THREE.Object3D[] {
+  const r = random(2);
+  const spots = Array.from({ length: TREES }, (_, i) => {
+    const along = -60 + r() * 120;
+    const out = 4 + r() * 12;
+    if (i % 5 < 2) return { x: RIVER.maxX + 2 + r() * 14, z: along };
+    if (i % 5 === 2) return { x: WORLD.minX - out, z: along };
+    return { x: -50 + r() * 98, z: i % 5 === 3 ? WORLD.minZ - out : WORLD.maxZ + out };
+  });
+  const trunk = new THREE.CylinderGeometry(0.25, 0.3, 1.4, 6).translate(0, 0.7, 0);
+  const lower = new THREE.ConeGeometry(1.8, 2.6, 7).translate(0, 2.3, 0);
+  const upper = new THREE.ConeGeometry(1.3, 2.2, 7).translate(0, 3.9, 0);
+  const layers: [THREE.BufferGeometry, number][] = [[trunk, 0x8a5f3d], [lower, 0x4fa35a], [upper, 0x62b765]];
+  const matrix = new THREE.Matrix4();
+  return layers.map(([geometry, color]) => {
+    const material = new THREE.MeshLambertMaterial({ color, flatShading: true });
+    const mesh = new THREE.InstancedMesh(geometry, material, TREES);
+    spots.forEach(({ x, z }, i) => {
+      const s = 0.9 + ((i * 7) % 10) / 12;
+      mesh.setMatrixAt(i, matrix.makeScale(s, s, s).setPosition(x, 0, z));
+    });
+    mesh.computeBoundingSphere();
+    return mesh;
+  });
+}
+
+/** 매번 같은 순서로 나오는 0~1 사이 수 */
+function random(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 16807 + 11) % 2147483647;
+    return s / 2147483647;
+  };
+}
