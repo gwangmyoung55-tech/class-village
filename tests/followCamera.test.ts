@@ -28,3 +28,11 @@ test('방향을 바꾸면 부드럽게 따라 돈다', () => {
   for (let i = 0; i < 120; i++) last = cam.update(right, 1 / 60, clear);
   expect(last.x).toBeCloseTo(-5, 1);
 });
+
+test('벽에 등을 대면 카메라가 머리에 겹친다고 알린다', () => {
+  const cam = new FollowCamera(player);
+  cam.update(player, 1 / 60, clear);
+  expect(cam.insideHead).toBe(false);
+  cam.update(player, 1 / 60, (_x, _y, z) => z > 0.3);
+  expect(cam.insideHead).toBe(true);
+});

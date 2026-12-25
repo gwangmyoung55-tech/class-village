@@ -18,6 +18,11 @@ export class FollowCamera {
     this.heading = player.heading;
   }
 
+  /** 카메라가 너무 가까워 머리 속이 보일 상황인지 */
+  get insideHead(): boolean {
+    return this.reach < 0.2;
+  }
+
   update(player: Mover, dt: number, blockAt: BlockAt): { x: number; y: number; z: number } {
     this.heading += (player.heading - this.heading) * (1 - Math.exp(-TURN_RATE * dt));
     const open = this.openReach(player, blockAt);

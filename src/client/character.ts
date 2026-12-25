@@ -62,6 +62,12 @@ export class Characters {
     }
   }
 
+  /** 그림자만 남기고 몸을 숨긴다 */
+  hideBody(i: number): void {
+    local.makeScale(0, 0, 0);
+    PARTS.forEach((_, k) => this.bodies.setMatrixAt(i * PARTS.length + k, local));
+  }
+
   /** moved는 이번 프레임에 걸은 거리 */
   place(i: number, m: Mover, moved: number): void {
     this.walked[i] += moved;

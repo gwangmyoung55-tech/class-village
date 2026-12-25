@@ -12,6 +12,8 @@ export type Village = {
   player: Mover;
   update(dt: number, input: MoveInput): void;
   render(): void;
+  /** 모두 처음 자리로 돌리고, 나는 정한 자리에서 시작한다 */
+  restart(player: Mover): void;
   /** 화면을 그리는 크기의 비율. 1이면 화면 그대로 */
   setScale(scale: number): void;
   resize(): void;
@@ -63,7 +65,7 @@ export function createVillage(canvas: HTMLCanvasElement): Village {
   scene.add(people.object, star);
 
   const start: Mover = { ...SPAWN, heading: 0 };
-  const follow = new FollowCamera(start);
+  let follow = new FollowCamera(start);
   let time = 0;
   let scale = 1;
 
@@ -77,14 +79,22 @@ export function createVillage(canvas: HTMLCanvasElement): Village {
       village.player = now;
       people.place(0, now, Math.hypot(now.x - before.x, now.z - before.z));
       for (let i = 1; i < people.size; i++) people.place(i, walker(i, time), WALK_SPEED * 0.6 * dt);
-      people.commit();
 
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
       const eye = follow.update(now, dt, blockAt);
+      star.visible = !follow.insideHead;
+      if (follow.insideHead) people.hideBody(0);
+      people.commit();
       camera.position.set(eye.x, eye.y, eye.z);
       // 캐릭터보다 조금 앞을 바라본다
       camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4, now.z - Math.cos(now.heading) * 0.5);
+    },
+
+    restart(player) {
+      village.player = { ...player };
+      follow = new FollowCamera(player);
+      time = 0;
     },
 
     render() {

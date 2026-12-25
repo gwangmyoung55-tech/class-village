@@ -2,7 +2,8 @@ export type SpeedResult = { valid: boolean; averageFps: number; slowFps: number 
 export type Verdict = 'good' | 'adjust' | 'retry';
 
 export const MIN_FRAMES = 60;
-const TARGET_FPS = 30;
+// 목표는 30장. 30Hz로 고정된 화면은 29.97장쯤으로 재지므로 조금 여유를 둔다
+const PASS_FPS = 29;
 const TARGET_LOAD_MS = 10_000;
 
 export class SpeedMeter {
@@ -38,7 +39,7 @@ export class SpeedMeter {
 
 export function verdict(r: SpeedResult, loadMs: number): Verdict {
   if (!r.valid) return 'retry';
-  return r.averageFps >= TARGET_FPS && loadMs <= TARGET_LOAD_MS ? 'good' : 'adjust';
+  return r.averageFps >= PASS_FPS && loadMs <= TARGET_LOAD_MS ? 'good' : 'adjust';
 }
 
 function fps(frames: number[]): number {

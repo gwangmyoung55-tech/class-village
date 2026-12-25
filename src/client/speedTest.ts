@@ -1,5 +1,4 @@
 import type { MoveInput } from '../shared/movement';
-import { SPAWN } from '../shared/village';
 import { MIN_FRAMES, SpeedMeter, type SpeedResult } from './speedMeter';
 import { Tour } from './tour';
 import type { Village } from './villageScene';
@@ -30,10 +29,11 @@ export class SpeedTest {
     if (this.elapsed > WARM_UP_MS) this.meter.frame(ms);
     // 아주 느린 기기도 믿을 만한 수의 프레임을 모을 때까지 잰다
     if (this.elapsed >= WARM_UP_MS + this.measureMs && this.meter.frameCount >= MIN_FRAMES) this.endRound();
-    return this.tour.steer(this.village.player);
+    return this.tour.steer(this.village.player, ms / 1000);
   }
 
-  hidden(): void {
+  /** 화면이 가려지거나 창 크기가 바뀌어 결과를 믿을 수 없게 됐다 */
+  spoil(): void {
     this.meter.hidden();
   }
 
@@ -41,7 +41,7 @@ export class SpeedTest {
     this.meter = new SpeedMeter();
     this.tour = new Tour();
     this.elapsed = 0;
-    this.village.player = { ...SPAWN, heading: 0 };
+    this.village.restart(Tour.START);
     this.village.setScale(SCALES[this.results.length]);
     this.onRound(this.results.length + 1);
   }

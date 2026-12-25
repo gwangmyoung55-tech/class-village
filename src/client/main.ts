@@ -18,7 +18,8 @@ const MESSAGES: Record<Verdict, string> = {
   adjust: '조금 더 가볍게 만들어야 해요.',
   retry: '측정 중에 화면이 가려졌어요. 다시 측정해 주세요.',
 };
-const SCREENS = ['no-3d', 'lost', 'menu', 'measuring', 'walking', 'result'] as const;
+const RESIZED = '측정 중에 창 크기가 바뀌었어요. 다시 측정해 주세요.';
+const SCREENS = ['no-3d', 'lost', 'reload', 'menu', 'measuring', 'walking', 'result'] as const;
 const STILL: MoveInput = { forward: 0, turn: 0 };
 // 주소 끝에 #fast를 붙이면 짧게 잰다 (자동 시험용)
 const MEASURE_MS = location.hash === '#fast' ? 2_000 : 20_000;
@@ -44,10 +45,14 @@ function start(): void {
   let test: SpeedTest | undefined;
   let walking = false;
   let lost = false;
+  let resized = false;
+  // 가려진 동안은 그리기가 멈춰서 첫 화면 시간을 잴 수 없다
+  let hiddenAtFirst = document.hidden;
   let loadMs = 0;
 
   const menu = () => {
     walking = false;
+    el('small').hidden = true;
     show('menu');
     el('start').focus();
   };
@@ -56,6 +61,12 @@ function start(): void {
     show('walking');
   };
   const measure = () => {
+    if (window.innerWidth < screen.width * 0.9) {
+      menu();
+      el('small').hidden = false;
+      return;
+    }
+    resized = false;
     show('measuring');
     test = new SpeedTest(
       village,
@@ -63,7 +74,7 @@ function start(): void {
       (round) => (el('measuring').textContent = `속도를 재고 있어요 (${round}/2)`),
       (results) => {
         test = undefined;
-        report(results, loadMs, village.gpuName());
+        report(results, loadMs, village.gpuName(), resized);
       },
     );
   };
@@ -72,15 +83,24 @@ function start(): void {
   el('again').addEventListener('click', measure);
   el('walk').addEventListener('click', walk);
   el('walk-after').addEventListener('click', walk);
-  window.addEventListener('resize', village.resize);
+  el('reload-now').addEventListener('click', () => location.reload());
+  window.addEventListener('resize', () => {
+    village.resize();
+    if (!test) return;
+    resized = true;
+    test.spoil();
+  });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && walking) menu();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) test?.hidden();
+    if (!document.hidden) return;
+    if (loadMs === 0) hiddenAtFirst = true;
+    test?.spoil();
   });
   canvas.addEventListener('webglcontextlost', () => {
     lost = true;
+    walking = false;
     show('lost');
   });
 
@@ -98,15 +118,19 @@ function start(): void {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       loadMs = performance.now();
-      if (!lost) menu();
+      if (lost) return;
+      if (hiddenAtFirst) {
+        show('reload');
+        el('reload-now').focus();
+      } else menu();
     }),
   );
 }
 
-function report(results: SpeedResult[], loadMs: number, gpu: string): void {
+function report(results: SpeedResult[], loadMs: number, gpu: string, resized: boolean): void {
   // 두 번 중 한 번이라도 가려졌으면 다시 잰다
   const main = { ...results[0], valid: results.every((r) => r.valid) };
-  el('verdict').textContent = MESSAGES[verdict(main, loadMs)];
+  el('verdict').textContent = resized ? RESIZED : MESSAGES[verdict(main, loadMs)];
   el('load').textContent = `${(loadMs / 1000).toFixed(1)}초`;
   results.forEach((r, i) => {
     el(`fps-${i}`).textContent =

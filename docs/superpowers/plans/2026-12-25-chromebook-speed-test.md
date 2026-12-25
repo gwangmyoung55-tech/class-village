@@ -187,7 +187,7 @@ const mixed = run([...Array(95).fill(20), ...Array(5).fill(100)]);
 expect(mixed.slowFps).toBeCloseTo(10);
 expect(mixed.averageFps).toBeCloseTo(41.7, 1);
 expect(verdict({ valid: true, averageFps: 30, slowFps: 20 }, 10000)).toBe('good');
-expect(verdict({ valid: true, averageFps: 29.9, slowFps: 20 }, 3000)).toBe('adjust');
+expect(verdict({ valid: true, averageFps: 28.9, slowFps: 20 }, 3000)).toBe('adjust');
 expect(verdict({ valid: true, averageFps: 60, slowFps: 50 }, 10001)).toBe('adjust');
 expect(verdict({ valid: false, averageFps: 60, slowFps: 60 }, 3000)).toBe('retry');
 ```
