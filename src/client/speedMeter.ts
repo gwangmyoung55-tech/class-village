@@ -1,7 +1,7 @@
 export type SpeedResult = { valid: boolean; averageFps: number; slowFps: number };
 export type Verdict = 'good' | 'adjust' | 'retry';
 
-const MIN_FRAMES = 60;
+export const MIN_FRAMES = 60;
 const TARGET_FPS = 30;
 const TARGET_LOAD_MS = 10_000;
 
@@ -17,6 +17,10 @@ export class SpeedMeter {
   /** 측정 중 화면이 가려졌다. 가려진 동안은 브라우저가 그리기를 멈추므로 결과를 믿을 수 없다. */
   hidden(): void {
     this.wasHidden = true;
+  }
+
+  get frameCount(): number {
+    return this.frames.length;
   }
 
   result(): SpeedResult {

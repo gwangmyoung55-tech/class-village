@@ -19,6 +19,7 @@ await check('오류와 외부 요청 없이 열리고, 그리기 횟수가 200 �
 await check('위 방향키로 걷는다', async () => {
   const { page } = await openPage(browser, { size: small });
   await ready(page);
+  await page.getByRole('button', { name: '자유롭게 걷기' }).click();
   const at = () => page.evaluate(() => ({ ...window.__village.player }));
   const a = await at();
   await page.keyboard.down('ArrowUp');

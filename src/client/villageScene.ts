@@ -16,6 +16,8 @@ export type Village = {
   setScale(scale: number): void;
   resize(): void;
   stats(): { drawCalls: number; triangles: number };
+  /** 그래픽 장치 이름 */
+  gpuName(): string;
 };
 
 const GRASS = 0x8ccf6b;
@@ -105,6 +107,12 @@ export function createVillage(canvas: HTMLCanvasElement): Village {
     stats() {
       const { calls, triangles } = renderer.info.render;
       return { drawCalls: calls, triangles };
+    },
+
+    gpuName() {
+      const gl = renderer.getContext();
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
     },
   };
   village.resize();

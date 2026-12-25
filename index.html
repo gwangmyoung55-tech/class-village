@@ -11,6 +11,37 @@
       <h1>이 기기에서는 3D 화면을 열 수 없어요</h1>
       <p>크롬 브라우저를 최신으로 바꾸거나 다른 기기에서 열어 주세요.</p>
     </main>
+    <main id="lost" class="panel" hidden>
+      <h1>3D 화면이 멈췄어요</h1>
+      <p>다른 창을 닫고 이 페이지를 새로고침해 주세요.</p>
+    </main>
+    <main id="menu" class="panel" hidden>
+      <h1>우리 반 마을 속도 시험</h1>
+      <p>약 45초 동안 마을을 자동으로 돌며 속도를 재요.<br />끝날 때까지 다른 창으로 옮기지 말아 주세요.</p>
+      <div class="buttons">
+        <button type="button" id="start" class="main">속도 시험 시작</button>
+        <button type="button" id="walk">자유롭게 걷기</button>
+      </div>
+    </main>
+    <div id="measuring" class="bar" role="status" hidden></div>
+    <div id="walking" class="bar" hidden>방향키나 WASD로 걸어요. Esc를 누르면 처음으로 돌아가요.</div>
+    <main id="result" class="panel" hidden>
+      <h1 id="verdict"></h1>
+      <table>
+        <tbody>
+          <tr><th scope="row">첫 화면</th><td id="load"></td></tr>
+          <tr><th scope="row">100% 화면</th><td id="fps-0"></td></tr>
+          <tr><th scope="row">70% 화면</th><td id="fps-1"></td></tr>
+          <tr><th scope="row">화면 크기</th><td id="screen"></td></tr>
+          <tr><th scope="row">기기</th><td id="device"></td></tr>
+        </tbody>
+      </table>
+      <p><strong>이 화면을 사진으로 찍어 보내 주세요.</strong></p>
+      <div class="buttons">
+        <button type="button" id="again" class="main">다시 재기</button>
+        <button type="button" id="walk-after">자유롭게 걷기</button>
+      </div>
+    </main>
     <script type="module" src="/src/client/main.ts"></script>
   </body>
 </html>
