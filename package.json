@@ -12,7 +12,8 @@
     "test:browser": "npm run build && node tests/browser/all.mjs",
     "demo": "vite build && node scripts/demo.mjs",
     "deploy": "npm run build && wrangler deploy",
-    "online-class": "node scripts/online-class.mjs"
+    "online-class": "node scripts/online-class.mjs",
+    "problems": "node scripts/problem-sheet.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
