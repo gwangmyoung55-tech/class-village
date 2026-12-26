@@ -10,7 +10,9 @@
     "server": "vite build && wrangler dev --local",
     "test:server": "vite build && node tests/server/all.mjs",
     "test:browser": "npm run build && node tests/browser/all.mjs",
-    "demo": "vite build && node scripts/demo.mjs"
+    "demo": "vite build && node scripts/demo.mjs",
+    "deploy": "npm run build && wrangler deploy",
+    "online-class": "node scripts/online-class.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

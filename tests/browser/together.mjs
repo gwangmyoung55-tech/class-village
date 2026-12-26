@@ -71,7 +71,10 @@ await check('잘못되면 이유를 알려 준다', async () => {
   const [code, closed, soon] = await Promise.all([
     makeClass(server.url, names), makeClass(server.url, names, 0), makeClass(server.url, names, 20 / 60)]);
   const page = await open();
+  await page.route('**/api/class/*', (r) => r.fulfill({ status: 429, body: '{}' }), { times: 1 });
   await page.getByLabel('반 코드').fill('ZZZZZZ');
+  await page.keyboard.press('Enter');
+  await page.getByText('1분 뒤에 다시 해 주세요').waitFor();
   await page.keyboard.press('Enter');
   await page.getByText('반 코드를 다시 확인해 주세요').waitFor();
   await page.getByLabel('반 코드').fill(closed);

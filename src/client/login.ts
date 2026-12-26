@@ -7,6 +7,7 @@ type ClassInfo = { name: string; open: boolean; students: string[] };
 const HAIR_NAMES = ['갈색', '검정', '밤색', '금색'];
 const SHIRT_NAMES = ['파랑', '빨강', '초록', '주황', '보라', '청록', '분홍'];
 const DEVICE = 'village-device';
+const BUSY = '지금 접속이 너무 많아요. 1분 뒤에 다시 해 주세요.';
 const OFFLINE = '인터넷 연결을 확인하고 다시 해 주세요.';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -53,6 +54,10 @@ export class Login {
       const r = await fetch(`/api/class/${code}`);
       if (r.status === 404) {
         error.textContent = '반 코드를 다시 확인해 주세요.';
+        return;
+      }
+      if (r.status === 429) {
+        error.textContent = BUSY;
         return;
       }
       if (!r.ok) throw new Error(String(r.status));
@@ -106,6 +111,10 @@ export class Login {
       });
       if (r.ok) return this.onEnter({ code: this.code, token: (await r.json()).token });
       if (r.status === 403) return this.show('closed');
+      if (r.status === 429) {
+        error.textContent = BUSY;
+        return;
+      }
       if (r.status !== 401 && r.status !== 423) throw new Error(String(r.status));
       error.textContent =
         r.status === 401 ? '비밀번호가 맞지 않아요.' : '비밀번호를 여러 번 틀렸어요. 5분 뒤에 다시 해 주세요.';

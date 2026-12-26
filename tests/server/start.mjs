@@ -16,13 +16,14 @@ export const freePort = () =>
     });
   });
 
-export async function startServer({ devTools = true, port, folder } = {}) {
+export async function startServer({ devTools = true, port, folder, vars = {} } = {}) {
   port ??= await freePort();
   const own = !folder;
   folder ??= mkdtempSync(join(tmpdir(), 'village-'));
   const args = [
     'dev', '--local', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(await freePort()),
     '--persist-to', folder, '--var', `DEV_TOOLS:${devTools ? 1 : 0}`, '--show-interactive-dev-session=false',
+    ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`]),
   ];
   const child = spawn(join(root, 'node_modules/.bin/wrangler'), args, {
     cwd: root, detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' },

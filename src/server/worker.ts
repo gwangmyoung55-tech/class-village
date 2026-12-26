@@ -1,6 +1,7 @@
 import { MAX_STUDENTS } from '../shared/constants';
 import { isLook } from '../shared/looks';
 import type { ClassObject, EnterRequest, NewClass } from './classObject';
+import { samePin } from './pin';
 
 export { ClassObject } from './classObject';
 
@@ -8,6 +9,9 @@ type Env = {
   CLASSES: DurableObjectNamespace<ClassObject>;
   /** '1'이면 시험용 반 만들기를 켠다. 인터넷에 올리는 서버에는 두지 않는다. */
   DEV_TOOLS?: string;
+  /** 인터넷 서버에 반을 만드는 동안에만 잠깐 두는 비밀 열쇠 */
+  CLASS_KEY?: string;
+  LIMIT: RateLimit;
 };
 
 // 헷갈리는 글자(0 O 1 I L)는 쓰지 않는다
@@ -18,11 +22,14 @@ const ENTER_STATUS = { none: 404, closed: 403, wrong: 401, locked: 423 };
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (pathname === '/dev/class' && request.method === 'POST' && env.DEV_TOOLS === '1')
+    if (pathname === '/dev/class' && request.method === 'POST' && (await mayCreate(request, env)))
       return createClass(request, env);
 
     const [, code, action] = /^\/api\/class\/([A-Za-z0-9]{6})(?:\/(enter|leave|live))?$/.exec(pathname) ?? [];
     if (!code) return fail(404, 'none');
+    // 학교에서는 여러 반이 인터넷 주소 하나를 함께 쓰므로 넉넉하게 둔다
+    const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'local' });
+    if (!success) return fail(429, 'busy');
     const room = env.CLASSES.get(env.CLASSES.idFromName(code.toUpperCase()));
 
     if (!action && request.method === 'GET') {
@@ -45,6 +52,17 @@ export default {
     return fail(405, 'bad');
   },
 } satisfies ExportedHandler<Env>;
+
+async function mayCreate(request: Request, env: Env): Promise<boolean> {
+  if (env.DEV_TOOLS === '1') return true;
+  if (!isSecret(env.CLASS_KEY)) return false;
+  const [mine, theirs] = await Promise.all(
+    [env.CLASS_KEY, request.headers.get('x-class-key') ?? ''].map((s) =>
+      crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)),
+    ),
+  );
+  return samePin(new Uint8Array(mine), new Uint8Array(theirs));
+}
 
 async function createClass(request: Request, env: Env): Promise<Response> {
   const body = await readJson(request);

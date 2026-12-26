@@ -4,6 +4,10 @@
   "main": "src/server/worker.ts",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "dist/game", "run_worker_first": ["/api/*", "/dev/*"] },
+  "workers_dev": true,
+  "preview_urls": false,
+  // 인터넷 주소 하나에서 1분에 600번까지
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "5201", "simple": { "limit": 600, "period": 60 } }],
   "durable_objects": { "bindings": [{ "name": "CLASSES", "class_name": "ClassObject" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ClassObject"] }]
 }
