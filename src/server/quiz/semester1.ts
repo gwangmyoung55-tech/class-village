@@ -207,7 +207,7 @@ export const semester1: Record<string, Maker> = {
       choices,
       answer,
       hint: '분모를 같게 통분한 다음 분자의 크기를 비교해요.',
-      solution: `${show(a)} = {${x}/${m}}, ${show(b)} = {${y}/${m}}\n${answer}`,
+      solution: `통분하면 {${x}/${m}}, {${y}/${m}}\n${answer}`,
     };
   },
 

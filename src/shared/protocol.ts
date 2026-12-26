@@ -9,7 +9,30 @@ export type PlotSign = { index: number; name: string };
 export type ClientMessage =
   | { t: 'hello'; token: string }
   | { t: 'move'; x: number; z: number; heading: number }
-  | { t: 'say'; phrase: number };
+  | { t: 'say'; phrase: number }
+  | { t: 'ask' }
+  | { t: 'answer'; id: number; attempt: number; text: string };
+
+/** 학생에게 보이는 문제. 정답과 풀이는 담지 않는다. */
+export type ProblemView = {
+  id: number;
+  unit: string;
+  text: string;
+  choices?: string[];
+  suffix?: string;
+  /** 이 문제에 몇 번째로 하는 답인지. 1부터 */
+  attempt: number;
+  /** 이만큼 지나야 답할 수 있다 */
+  waitMs: number;
+  hint?: string;
+};
+export type Result = { id: number; attempt: number } & (
+  | { kind: 'right' }
+  | { kind: 'wrong'; hint: string; waitMs: number }
+  | { kind: 'solution'; answer: string; solution: string; waitMs: number }
+  /** form: 읽을 수 없는 답, reduce: 덜 약분한 답. 틀린 횟수로 세지 않는다. */
+  | { kind: 'form' | 'reduce' }
+);
 
 export type ByeReason = 'closed' | 'replaced' | 'login';
 export type ServerMessage =
@@ -19,7 +42,10 @@ export type ServerMessage =
   | { t: 'moves'; moves: Move[] }
   | { t: 'said'; id: number; phrase: number }
   | { t: 'fix'; x: number; z: number; heading: number }
-  | { t: 'bye'; reason: ByeReason };
+  | { t: 'bye'; reason: ByeReason }
+  | { t: 'problem'; problem: ProblemView }
+  | { t: 'result'; result: Result }
+  | { t: 'stock'; blocks: number; bait: number };
 
 export const PHRASES = [
   '안녕!',
@@ -33,6 +59,7 @@ export const PHRASES = [
 ];
 
 const MAX_LENGTH = 256;
+export const MAX_ANSWER = 40;
 
 /** 학생 기기에서 온 글을 읽는다. 약속과 다르면 null */
 export function parseClientMessage(raw: unknown): ClientMessage | null {
@@ -54,6 +81,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const { phrase } = m;
       return isNumber(phrase) && Number.isInteger(phrase) && phrase >= 0 && phrase < PHRASES.length
         ? { t: 'say', phrase }
+        : null;
+    }
+    case 'ask':
+      return { t: 'ask' };
+    case 'answer': {
+      const { id, attempt, text } = m;
+      return Number.isInteger(id) && Number.isInteger(attempt) && typeof text === 'string' && text.length <= MAX_ANSWER
+        ? { t: 'answer', id: id as number, attempt: attempt as number, text }
         : null;
     }
     default:

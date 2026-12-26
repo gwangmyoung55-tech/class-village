@@ -29,3 +29,11 @@ test.each([
 test('약속에 없는 내용은 떼어 낸다', () => {
   expect(parseClientMessage('{"t":"say","phrase":0,"name":"선생님"}')).toEqual({ t: 'say', phrase: 0 });
 });
+
+test('문제 달라는 말과 답', () => {
+  expect(parseClientMessage('{"t":"ask"}')).toEqual({ t: 'ask' });
+  const ok = { t: 'answer', id: 3, attempt: 1, text: '1 3/4' };
+  expect(parseClientMessage(JSON.stringify({ ...ok, extra: 1 }))).toEqual(ok);
+  for (const bad of [{ id: 1.5 }, { id: '3' }, { attempt: null }, { text: 7 }, { text: 'ㄱ'.repeat(41) }])
+    expect(parseClientMessage(JSON.stringify({ ...ok, ...bad }))).toBeNull();
+});
