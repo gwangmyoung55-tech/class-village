@@ -93,6 +93,50 @@ await check('잘못되면 이유를 알려 준다', async () => {
   await page.context().close();
 });
 
+await check('입장 화면에서 막히지 않는다', async () => {
+  const code = await makeClass(server.url, names);
+  const page = await open();
+  await page.getByLabel('반 코드').fill('ㅁㅠㅊ234');
+  await page.keyboard.press('Enter');
+  await page.getByText('한/영 키를 눌러').waitFor();
+  await page.getByLabel('반 코드').fill('');
+  await enter(page, code, '하람', '12');
+  const pin = page.getByLabel('비밀번호');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await pin.evaluate((e) => e.selectionStart), 1);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('input[name=hair]:checked').getAttribute('aria-label'), '검정');
+  await page.context().setOffline(true);
+  await page.locator('#pin-back').click();
+  await page.getByRole('button', { name: '도윤', exact: true }).waitFor();
+  await page.context().close();
+});
+
+await check('실시간 연결이 막혀도 이유를 알려 주고 돌아갈 수 있다', async () => {
+  const code = await makeClass(server.url, names);
+  const page = await open();
+  await page.addInitScript(() => {
+    window.WebSocket = class {
+      static OPEN = 1;
+      constructor() { setTimeout(() => this.onclose?.(), 10); }
+      close() {}
+    };
+  });
+  await page.reload();
+  await enter(page, code, '하람', pinOf(0));
+  await page.getByText('마을에 연결하지 못했어요').waitFor({ timeout: 15_000 });
+  await page.getByRole('button', { name: '처음으로' }).click();
+  await page.getByLabel('반 코드').waitFor();
+  assert.equal(await page.getByText('다시 연결하고 있어요').isVisible(), false);
+  await page.waitForTimeout(3000);
+  assert.equal(await page.getByText('다시 연결하고 있어요').isVisible(), false);
+  await page.reload();
+  await page.getByLabel('반 코드').waitFor();
+  await page.context().close();
+});
+
 await check('다른 곳에서 들어오면 먼저 쪽에 알리고, 새로고침해도 이어진다', async () => {
   const code = await makeClass(server.url, names);
   const [a, b] = await Promise.all([open(), open()]);
@@ -104,6 +148,7 @@ await check('다른 곳에서 들어오면 먼저 쪽에 알리고, 새로고침
   await b.reload();
   await inGame(b);
   await b.getByRole('button', { name: '나가기' }).click();
+  await sees(b, 0);
   await b.getByLabel('반 코드').waitFor();
   await b.reload();
   await b.getByLabel('반 코드').waitFor();

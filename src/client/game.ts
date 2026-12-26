@@ -23,6 +23,8 @@ type Screen = (typeof SCREENS)[number];
 const STILL: MoveInput = { forward: 0, turn: 0 };
 const SEND_EVERY_MS = 100;
 const SAVED = 'village-session';
+/** 이만큼 기다려도 못 들어가면 이유를 알린다 */
+const TROUBLE_AFTER_MS = 8_000;
 
 const el = (id: string) => document.getElementById(id)!;
 let screen: Screen;
@@ -44,13 +46,14 @@ function start(): void {
   window.__village = village;
   window.addEventListener('resize', village.resize);
 
-  const keyboard = new Keyboard(window);
+  const keyboard = new Keyboard(window, () => screen === 'playing');
   const remote = new RemotePeople();
   let connection: Connection | undefined;
   let online = false;
   let sent: Mover = village.player;
   let sentAt = 0;
   let lost = false;
+  let troubleTimer: ReturnType<typeof setTimeout> | undefined;
 
   const login = new Login(show, (session) => {
     sessionStorage.setItem(SAVED, JSON.stringify(session));
@@ -59,14 +62,37 @@ function start(): void {
 
   function play({ code, token }: Session): void {
     show('connecting');
+    el('trouble').hidden = true;
+    clearTimeout(troubleTimer);
+    troubleTimer = setTimeout(() => {
+      if (screen !== 'connecting') return;
+      el('trouble').hidden = false;
+      el('give-up').focus();
+    }, TROUBLE_AFTER_MS);
     const url = `${location.origin.replace('http', 'ws')}/api/class/${code}/live`;
     connection = new Connection(url, token, {
       message: receive,
       state(s) {
         online = s === 'open';
-        el('retrying').hidden = online;
+        el('retrying').hidden = online || screen !== 'playing';
       },
     });
+  }
+
+  /** 서버에도 나갔다고 알려, 다음 아이가 내 별명으로 이어서 들어오지 못하게 한다. */
+  async function quit(): Promise<void> {
+    connection?.close();
+    online = false;
+    el('retrying').hidden = true;
+    const saved = sessionStorage.getItem(SAVED);
+    sessionStorage.removeItem(SAVED);
+    remote.reset([], 0);
+    login.start();
+    if (!saved) return;
+    const { code, token } = JSON.parse(saved) as Session;
+    await fetch(`/api/class/${code}/leave`, { method: 'POST', body: JSON.stringify({ token }), keepalive: true }).catch(
+      () => {},
+    );
   }
 
   function receive(m: ServerMessage): void {
@@ -109,10 +135,8 @@ function start(): void {
   }
 
   phraseBar(el('phrases'), () => screen === 'playing' && online, (phrase) => connection?.send({ t: 'say', phrase }));
-  el('quit').onclick = () => {
-    sessionStorage.removeItem(SAVED);
-    location.reload();
-  };
+  el('quit').onclick = quit;
+  el('give-up').onclick = quit;
   for (const b of document.querySelectorAll<HTMLElement>('.to-start')) b.onclick = () => login.start();
   canvas.addEventListener('webglcontextlost', () => {
     lost = true;

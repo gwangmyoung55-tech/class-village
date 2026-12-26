@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { connect } from './client.mjs';
 import { check, makeClass, pinOf, post, startServer } from './start.mjs';
 
 const [server, plain] = await Promise.all([startServer(), startServer({ devTools: false })]);
@@ -37,6 +38,31 @@ await check('한꺼번에 찍어도 5번 넘게 시도할 수 없다', async () 
   assert.equal(all.filter((r) => r.status === 423).length, 15);
 });
 
+await check('친구가 일부러 틀려도 늘 쓰던 기기에서는 들어간다', async () => {
+  const code = await makeClass(url, names);
+  const mine = 'm'.repeat(43);
+  const theirs = 't'.repeat(43);
+  const go = (pin, device) => enter(code, { name: '하람', pin, device }).then((r) => r.status);
+  assert.equal(await go(pinOf(0), mine), 200);
+  for (let i = 0; i < 5; i++) assert.equal(await go('9999', theirs), 401);
+  assert.equal(await go(pinOf(0), theirs), 423);
+  assert.equal(await go(pinOf(0), mine), 200);
+  // 늘 쓰던 기기에서도 마구 찍을 수는 없다
+  for (let i = 0; i < 5; i++) assert.equal(await go('9999', mine), 401);
+  assert.equal(await go(pinOf(0), mine), 423);
+  assert.equal(await go(pinOf(0), 'short'), 400);
+});
+
+await check('나가면 그 토큰으로 다시 들어갈 수 없다', async () => {
+  const code = await makeClass(url, names);
+  const { token } = (await enter(code, { name: '하람', pin: pinOf(0) })).json;
+  assert.equal((await post(`${url}/api/class/${code}/leave`, { token })).status, 204);
+  assert.equal((await post(`${url}/api/class/${code}/leave`, 'null')).status, 400);
+  const c = await connect(url, code);
+  c.send({ t: 'hello', token });
+  assert.equal((await c.wait('bye')).reason, 'login');
+});
+
 await check('닫힌 반, 없는 반, 잘못된 요청을 구분한다', async () => {
   const closed = await makeClass(url, names, 0);
   assert.equal((await enter(closed, { name: '하람', pin: pinOf(0) })).status, 403);
@@ -72,3 +98,4 @@ await check('개발용 명령은 평소 서버에 없다', async () => {
 });
 
 await Promise.all([server.stop(), plain.stop()]);
+process.exit();

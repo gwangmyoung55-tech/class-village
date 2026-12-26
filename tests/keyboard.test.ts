@@ -50,6 +50,19 @@ test('Ctrl+W 같은 단축키로는 걷지 않는다', () => {
   expect(kb.read()).toEqual({ forward: 0, turn: 0 });
 });
 
+test('놀고 있지 않을 때는 방향키를 건드리지 않는다', () => {
+  let playing = false;
+  const quiet = new EventTarget();
+  const other = new Keyboard(quiet, () => playing);
+  const arrow = ev('keydown', 'ArrowRight');
+  quiet.dispatchEvent(arrow);
+  expect(arrow.defaultPrevented).toBe(false);
+  playing = true;
+  expect(other.read()).toEqual({ forward: 0, turn: 0 });
+  quiet.dispatchEvent(ev('keydown', 'ArrowRight'));
+  expect(other.read()).toEqual({ forward: 0, turn: 1 });
+});
+
 test('dispose 뒤에는 듣지 않는다', () => {
   kb.dispose();
   t.dispatchEvent(ev('keydown', 'KeyW'));

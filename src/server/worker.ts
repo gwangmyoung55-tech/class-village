@@ -21,7 +21,7 @@ export default {
     if (pathname === '/dev/class' && request.method === 'POST' && env.DEV_TOOLS === '1')
       return createClass(request, env);
 
-    const [, code, action] = /^\/api\/class\/([A-Za-z0-9]{6})(?:\/(enter|live))?$/.exec(pathname) ?? [];
+    const [, code, action] = /^\/api\/class\/([A-Za-z0-9]{6})(?:\/(enter|leave|live))?$/.exec(pathname) ?? [];
     if (!code) return fail(404, 'none');
     const room = env.CLASSES.get(env.CLASSES.idFromName(code.toUpperCase()));
 
@@ -32,8 +32,14 @@ export default {
     if (action === 'enter' && request.method === 'POST') {
       const body = await readJson(request);
       if (!isEnter(body)) return fail(400, 'bad');
-      const result = await room.enter({ name: body.name, pin: body.pin, look: body.look });
+      const result = await room.enter({ name: body.name, pin: body.pin, look: body.look, device: body.device });
       return 'error' in result ? fail(ENTER_STATUS[result.error], result.error) : Response.json(result);
+    }
+    if (action === 'leave' && request.method === 'POST') {
+      const { token } = ((await readJson(request)) ?? {}) as { token?: unknown };
+      if (!isSecret(token)) return fail(400, 'bad');
+      await room.leave(token);
+      return new Response(null, { status: 204 });
     }
     if (action === 'live' && request.headers.get('Upgrade') === 'websocket') return room.fetch(request);
     return fail(405, 'bad');
@@ -67,9 +73,12 @@ const isPin = (v: unknown): v is string => typeof v === 'string' && /^\d{4}$/.te
 const isName = (v: unknown): v is string =>
   typeof v === 'string' && v.length >= 1 && v.length <= 10 && v === v.trim();
 
+/** 32바이트 난수를 글자로 적은 것 */
+const isSecret = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{43}$/.test(v);
+
 function isEnter(v: unknown): v is EnterRequest {
-  const { name, pin, look } = (v ?? {}) as Partial<EnterRequest>;
-  return isName(name) && isPin(pin) && (look === undefined || isLook(look));
+  const { name, pin, look, device } = (v ?? {}) as Partial<EnterRequest>;
+  return isName(name) && isPin(pin) && (look === undefined || isLook(look)) && (device === undefined || isSecret(device));
 }
 
 function isNewClass(v: unknown): v is NewClass {

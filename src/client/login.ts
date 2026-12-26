@@ -6,6 +6,7 @@ type ClassInfo = { name: string; open: boolean; students: string[] };
 
 const HAIR_NAMES = ['갈색', '검정', '밤색', '금색'];
 const SHIRT_NAMES = ['파랑', '빨강', '초록', '주황', '보라', '청록', '분홍'];
+const DEVICE = 'village-device';
 const OFFLINE = '인터넷 연결을 확인하고 다시 해 주세요.';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -14,6 +15,7 @@ const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElem
 export class Login {
   private code = '';
   private name = '';
+  private info?: ClassInfo;
 
   constructor(
     private readonly show: (screen: 'code' | 'names' | 'pin' | 'closed') => void,
@@ -22,7 +24,7 @@ export class Login {
     submit('code-form', () => this.findClass());
     submit('pin-form', () => this.enter());
     el('names-back').onclick = () => this.start();
-    el('pin-back').onclick = () => this.findClass();
+    el('pin-back').onclick = () => this.chooseName(this.info!);
     el('name-list').onkeydown = moveBetweenButtons;
     swatches('hair', HAIRS, HAIR_NAMES);
     swatches('shirt', SHIRTS, SHIRT_NAMES);
@@ -38,6 +40,10 @@ export class Login {
     const code = el<HTMLInputElement>('code-input').value.trim().toUpperCase();
     const error = el('code-error');
     error.textContent = '';
+    if (/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(code)) {
+      error.textContent = '한/영 키를 눌러 영어로 바꾼 뒤 다시 써 주세요.';
+      return;
+    }
     if (!/^[A-Z0-9]{6}$/.test(code)) {
       error.textContent = '반 코드는 글자와 숫자 6자리예요.';
       return;
@@ -61,6 +67,7 @@ export class Login {
   }
 
   private chooseName(info: ClassInfo): void {
+    this.info = info;
     el('class-name').textContent = info.name;
     el('name-list').replaceChildren(
       ...info.students.map((name) => {
@@ -95,7 +102,7 @@ export class Login {
     try {
       const r = await fetch(`/api/class/${this.code}/enter`, {
         method: 'POST',
-        body: JSON.stringify({ name: this.name, pin: input.value, look: chosenLook() }),
+        body: JSON.stringify({ name: this.name, pin: input.value, look: chosenLook(), device: deviceId() }),
       });
       if (r.ok) return this.onEnter({ code: this.code, token: (await r.json()).token });
       if (r.status === 403) return this.show('closed');
@@ -117,6 +124,17 @@ function submit(form: string, action: () => Promise<void>): void {
     busy = true;
     await action().finally(() => (busy = false));
   };
+}
+
+/** 전에 이 기기로 들어온 적이 있는지 서버가 알아보게 하는 난수. 학생 정보는 담지 않는다. */
+function deviceId(): string {
+  let id = localStorage.getItem(DEVICE);
+  if (!id) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    id = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    localStorage.setItem(DEVICE, id);
+  }
+  return id;
 }
 
 /** 하나라도 고르지 않았으면 지난번 모습을 그대로 둔다. */

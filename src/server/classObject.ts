@@ -8,11 +8,12 @@ import { hashPin, samePin } from './pin';
 
 export type NewClass = { name: string; students: { name: string; pin: string }[]; openMinutes: number };
 export type ClassInfo = { name: string; open: boolean; students: string[] };
-export type EnterRequest = { name: string; pin: string; look?: Look };
+/** device는 기기가 스스로 정한 난수. 전에 들어왔던 기기인지 알아보는 데만 쓴다. */
+export type EnterRequest = { name: string; pin: string; look?: Look; device?: string };
 export type EnterResult = { token: string } | { error: 'none' | 'closed' | 'wrong' | 'locked' };
 
-type StudentRow = {
-  id: number;
+type LimitRow = { id: number; fails: number; locked_until: number | null };
+type StudentRow = LimitRow & {
   name: string;
   salt: ArrayBuffer;
   pin: ArrayBuffer;
@@ -21,8 +22,6 @@ type StudentRow = {
   x: number;
   z: number;
   heading: number;
-  fails: number;
-  locked_until: number | null;
 };
 
 /** 연결마다 남겨 두는 기록. 서버가 쉬었다 깨어나도 지워지지 않는다. */
@@ -33,6 +32,7 @@ const SEND_EVERY_MS = 100;
 const MAX_MESSAGES_PER_SECOND = 30;
 const SILENT_MS = 30_000;
 const SWEEP_EVERY_MS = 5_000;
+const DEVICES_PER_STUDENT = 5;
 
 /** 반 하나. 학생 번호(0~29)가 곧 집터 번호다. */
 export class ClassObject extends DurableObject {
@@ -72,6 +72,11 @@ export class ClassObject extends DurableObject {
         x REAL NOT NULL, z REAL NOT NULL, heading REAL NOT NULL,
         fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER
       );
+      CREATE TABLE devices (
+        student INTEGER NOT NULL, hash TEXT NOT NULL,
+        fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER,
+        UNIQUE (student, hash)
+      );
       CREATE TABLE tokens (hash TEXT PRIMARY KEY, student INTEGER NOT NULL);
     `);
     this.sql.exec('INSERT INTO info VALUES (?, ?)', name, openUntil);
@@ -92,29 +97,43 @@ export class ClassObject extends DurableObject {
     return { name, open: this.isOpen(), students: students.map((s) => s.name) };
   }
 
-  async enter({ name, pin, look }: EnterRequest): Promise<EnterResult> {
+  async enter({ name, pin, look, device }: EnterRequest): Promise<EnterResult> {
     if (!this.exists()) return { error: 'none' };
+    const deviceHash = device ? await sha256(device) : null;
     if (!this.isOpen()) return { error: 'closed' };
     const [student] = this.sql.exec<StudentRow>('SELECT * FROM students WHERE name = ?', name).toArray();
     if (!student) return { error: 'wrong' };
 
-    const limit = new LoginLimit({ fails: student.fails, lockedUntil: student.locked_until });
+    // 전에 들어왔던 기기는 따로 센다. 친구가 다른 기기에서 일부러 틀려도 잠기지 않는다.
+    const [known] = this.sql
+      .exec<LimitRow>('SELECT rowid AS id, fails, locked_until FROM devices WHERE student = ? AND hash = ?', student.id, deviceHash)
+      .toArray();
+    const row = known ?? student;
+    const save = (l: LoginLimit) => this.saveLimit(known ? 'devices' : 'students', row.id, l);
+    const limit = new LoginLimit({ fails: row.fails, lockedUntil: row.locked_until });
     if (limit.lockedUntil(Date.now()) !== null) return { error: 'locked' };
     // 확인하는 동안 한꺼번에 들어온 다른 시도도 세도록, 먼저 틀린 것으로 적어 둔다
     limit.fail(Date.now());
-    this.saveLimit(student.id, limit);
+    save(limit);
     if (!samePin(await hashPin(pin, new Uint8Array(student.salt)), new Uint8Array(student.pin)))
       return { error: 'wrong' };
     limit.ok();
-    this.saveLimit(student.id, limit);
+    save(limit);
     if (!this.isOpen()) return { error: 'closed' };
 
     if (look) this.sql.exec('UPDATE students SET hair = ?, shirt = ? WHERE id = ?', look.hair, look.shirt, student.id);
     const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
-    const hash = await tokenHash(token);
+    const hash = await sha256(token);
+    if (deviceHash) this.remember(student.id, deviceHash);
     this.sql.exec('DELETE FROM tokens WHERE student = ?', student.id);
     this.sql.exec('INSERT INTO tokens VALUES (?, ?)', hash, student.id);
     return { token };
+  }
+
+  /** 나가기를 누르면 같은 기기를 쓰는 다음 아이가 이어서 들어올 수 없게 한다. */
+  async leave(token: string): Promise<void> {
+    const hash = await sha256(token);
+    if (this.exists()) this.sql.exec('DELETE FROM tokens WHERE hash = ?', hash);
   }
 
   /** 마을이 닫히는 시간 */
@@ -134,7 +153,7 @@ export class ClassObject extends DurableObject {
     this.ctx.acceptWebSocket(ws);
     setTag(ws, { person: null, since: Date.now() });
     setTimeout(() => {
-      if (!tagOf(ws).person) this.dismiss(ws, 'login');
+      if (!tagOf(ws).person) this.dismiss(ws);
     }, HELLO_WITHIN_MS);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -168,7 +187,7 @@ export class ClassObject extends DurableObject {
   private async greet(ws: WebSocket, token: string): Promise<void> {
     if (this.greeting.has(ws) || tagOf(ws).person) return;
     this.greeting.add(ws);
-    const hash = await tokenHash(token);
+    const hash = await sha256(token);
     if (!this.isOpen()) return this.dismiss(ws, 'closed');
     const [s] = this.sql
       .exec<StudentRow>('SELECT students.* FROM students JOIN tokens ON student = id WHERE hash = ?', hash)
@@ -265,8 +284,17 @@ export class ClassObject extends DurableObject {
     return this.sql.exec<{ t: number }>('SELECT open_until AS t FROM info').one().t;
   }
 
-  private saveLimit(id: number, { state }: LoginLimit): void {
-    this.sql.exec('UPDATE students SET fails = ?, locked_until = ? WHERE id = ?', state.fails, state.lockedUntil, id);
+  private saveLimit(table: 'students' | 'devices', id: number, { state }: LoginLimit): void {
+    this.sql.exec(`UPDATE ${table} SET fails = ?, locked_until = ? WHERE rowid = ?`, state.fails, state.lockedUntil, id);
+  }
+
+  private remember(student: number, device: string): void {
+    this.sql.exec('INSERT OR IGNORE INTO devices (student, hash) VALUES (?, ?)', student, device);
+    this.sql.exec(
+      `DELETE FROM devices WHERE student = ?1 AND rowid NOT IN
+        (SELECT rowid FROM devices WHERE student = ?1 ORDER BY rowid DESC LIMIT ?2)`,
+      student, DEVICES_PER_STUDENT,
+    );
   }
 }
 
@@ -294,7 +322,7 @@ function base64Url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
-async function tokenHash(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return base64Url(new Uint8Array(digest));
 }

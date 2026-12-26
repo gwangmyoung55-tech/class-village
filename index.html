@@ -56,7 +56,13 @@
       <p>같은 별명으로는 한 곳에서만 놀 수 있어요. 내가 아니라면 선생님께 알려 주세요.</p>
       <button type="button" class="main to-start">처음으로</button>
     </main>
-    <main id="connecting" class="panel" hidden><h1>마을로 들어가고 있어요</h1></main>
+    <main id="connecting" class="panel" hidden>
+      <h1>마을로 들어가고 있어요</h1>
+      <div id="trouble" role="alert" hidden>
+        <p><strong>마을에 연결하지 못했어요.</strong> 인터넷이 끊겼거나 학교 인터넷이 게임을 막고 있을 수 있어요. 선생님께 알려 주세요.</p>
+        <button type="button" id="give-up" class="main">처음으로</button>
+      </div>
+    </main>
     <main id="playing" hidden>
       <div class="top">
         <div id="count" role="status"></div>

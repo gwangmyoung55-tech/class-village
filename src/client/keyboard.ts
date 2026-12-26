@@ -16,7 +16,11 @@ const NOTHING_HELD = { up: 0, down: 0, left: 0, right: 0 };
 export class Keyboard {
   private readonly pressed = new Set<string>();
 
-  constructor(private readonly target: EventTarget) {
+  /** isActive가 false인 동안에는 키를 건드리지 않아 글자 입력에 쓸 수 있다. */
+  constructor(
+    private readonly target: EventTarget,
+    private readonly isActive: () => boolean = () => true,
+  ) {
     target.addEventListener('keydown', this.onDown);
     target.addEventListener('keyup', this.onUp);
     target.addEventListener('blur', this.onBlur);
@@ -37,7 +41,7 @@ export class Keyboard {
 
   private readonly onDown = (e: Event): void => {
     const { code, ctrlKey, metaKey, altKey } = e as KeyboardEvent;
-    if (!(code in KEYS) || ctrlKey || metaKey || altKey) return;
+    if (!this.isActive() || !(code in KEYS) || ctrlKey || metaKey || altKey) return;
     this.pressed.add(code);
     if (code.startsWith('Arrow')) e.preventDefault();
   };

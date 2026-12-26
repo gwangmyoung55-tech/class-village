@@ -83,8 +83,10 @@ const tests = [
     assert.equal((await wrong.wait('bye')).reason, 'login');
     const silent = await connect(url, code);
     silent.send({ t: 'move', x: 0, z: 0, heading: 0 });
-    assert.equal((await silent.wait('bye', undefined, 7000)).reason, 'login');
-    assert.equal(silent.got.length, 1);
+    await sleep(6000);
+    // 인터넷이 느린 아이가 입장 화면으로 쫓겨나지 않도록 이유 없이 끊어 다시 접속하게 한다
+    assert.equal(silent.closed, true);
+    assert.deepEqual(silent.got, []);
     await assert.rejects(connect(url, 'ZZZZZZ'));
   }],
   ['다른 반의 토큰으로는 들어갈 수 없다', async () => {
