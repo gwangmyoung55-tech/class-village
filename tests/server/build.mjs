@@ -13,6 +13,7 @@ const last = (c, t) => c.of(t).at(-1);
 const settle = () => sleep(300);
 const build = (c, x, y, z, block) => c.send({ t: 'build', n: (c.n = (c.n ?? 0) + 1), x, y, z, block });
 const blocks = (c) => last(c, 'stock').blocks;
+const answered = (c) => c.wait('stock', (m) => m.n === c.n, 10_000).then(settle);
 const cellsOf = (c) => c.of('built').flatMap((m) => m.cells);
 const place = (m) => ({ x: m.x, z: m.z });
 // 집터 앞에서 바로 닿는 칸들
@@ -55,12 +56,26 @@ await Promise.all([
     a.send({ t: 'home' });
     await a.wait('fix');
     for (let i = 0; i < 100; i++) build(a, NEAR[i % 5], Math.floor(i / 5) % 10, 11 - Math.floor(i / 50), 1);
-    await sleep(600);
+    await answered(a);
     assert.equal(blocks(a), 0);
     assert.equal(last(a, 'stock').n, a.n);
     assert.equal(cellsOf(a).filter((c) => c[4] === 1).length, 20);
     assert.ok(a.of('refused').some((m) => m.reason === 'stock' && m.block === 0));
     assert.equal(a.of('refused').length, 80);
+  }),
+
+  check('놓고 부수기를 끝없이 되풀이하면 멈추게 하고, 심하면 연결을 끊는다', async () => {
+    const a = await enter(await make(), 0);
+    a.send({ t: 'home' });
+    await a.wait('fix');
+    for (let i = 0; i < 120; i++) build(a, 3, 0, 11, i % 2 ? 0 : 1);
+    await answered(a);
+    assert.ok(cellsOf(a).length <= 70, `${cellsOf(a).length}번 저장함`);
+    assert.ok(a.of('refused').some((m) => m.reason === 'busy'));
+    assert.equal(last(a, 'stock').n, 120);
+    for (let i = 0; i < 3000; i++) a.send({ t: 'move', x: 0, z: 0, heading: 0 });
+    for (let i = 0; i < 100 && !a.closed; i++) await sleep(50);
+    assert.equal(a.closed, true);
   }),
 
   check('남의 집터, 먼 곳, 집터 밖, 없는 블록은 바뀌지 않는다', async () => {
@@ -134,7 +149,29 @@ await check('서버를 껐다 켜도 집이 그대로이고, 집 표가 없던 �
   await settle();
   assert.equal(blocks(b), 16);
 
+  // 저장이 안 되면(무료 한도를 다 쓰는 등) 화면에도 남기지 않고 재료도 그대로다
   await server.stop({ keep: true });
+  const change = (sql) => {
+    for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite'))) {
+      const db = new DatabaseSync(path(folder, file));
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'houses'").get()) db.exec(sql);
+      db.close();
+    }
+  };
+  change("CREATE TRIGGER full BEFORE INSERT ON houses BEGIN SELECT RAISE(ABORT, 'full'); END");
+  server = await startServer({ port, folder });
+  const f = await connect(server.url, code, a.token);
+  f.send({ t: 'home' });
+  await f.wait('fix');
+  build(f, 3, 0, 11, 1);
+  const no = await f.wait('refused');
+  assert.deepEqual([no.block, no.reason], [0, 'save']);
+  await settle();
+  assert.equal(blocks(f), 16);
+  assert.equal(f.of('built').length, 0);
+
+  await server.stop({ keep: true });
+  change('DROP TRIGGER full');
   for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite'))) {
     const db = new DatabaseSync(path(folder, file));
     db.exec('DROP TABLE IF EXISTS houses');

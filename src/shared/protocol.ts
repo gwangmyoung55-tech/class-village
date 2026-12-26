@@ -39,8 +39,8 @@ export type Result = { id: number; attempt: number } & (
 );
 
 export type BuiltCell = [plot: number, x: number, y: number, z: number, block: Block];
-/** person: 다른 아이가 서 있음, other: 알릴 까닭이 없는 어긋남 */
-export type Refusal = 'stock' | 'person' | 'other';
+/** person: 다른 아이가 서 있음, busy: 너무 빠름, save: 저장하지 못함, other: 알릴 까닭이 없는 어긋남 */
+export type Refusal = 'stock' | 'person' | 'busy' | 'save' | 'other';
 export type ByeReason = 'closed' | 'replaced' | 'login';
 export type ServerMessage =
   | { t: 'welcome'; you: number; people: Person[]; plots: PlotSign[]; houses: string[] }
@@ -48,7 +48,8 @@ export type ServerMessage =
   | { t: 'left'; id: number }
   | { t: 'moves'; moves: Move[] }
   | { t: 'said'; id: number; phrase: number }
-  | { t: 'fix'; x: number; z: number; heading: number }
+  /** home은 집으로 보낸 답이라는 뜻 */
+  | { t: 'fix'; x: number; z: number; heading: number; home?: true }
   | { t: 'bye'; reason: ByeReason }
   | { t: 'problem'; problem: ProblemView }
   | { t: 'result'; result: Result }

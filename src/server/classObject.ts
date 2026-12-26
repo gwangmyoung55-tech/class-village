@@ -44,6 +44,8 @@ const HELLO_WITHIN_MS = 5_000;
 const SEND_EVERY_MS = 100;
 /** 인터넷이 잠깐 멈췄다 한꺼번에 도착하는 것까지 봐준다 */
 const MAX_MESSAGES_PER_SECOND = 60;
+/** 이만큼 넘치면 사람이 아니므로 끊는다 */
+const ABUSE_PER_SECOND = 600;
 const SILENT_MS = 30_000;
 const SWEEP_EVERY_MS = 5_000;
 const DEVICES_PER_STUDENT = 5;
@@ -52,7 +54,7 @@ const DEVICES_PER_STUDENT = 5;
 export class ClassObject extends DurableObject {
   private readonly sql = this.ctx.storage.sql;
   private readonly quiz = new QuizStore(this.sql);
-  private readonly houses = new HouseStore(this.sql);
+  private readonly houses = new HouseStore(this.ctx.storage);
   private readonly solid = makeSolid(this.houses.plots);
   private readonly room = new Room(this.solid);
   /** 아직 알리지 않은 바뀐 칸 */
@@ -185,19 +187,21 @@ export class ClassObject extends DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    const flooding = this.isFlooding(ws);
+    const count = this.countMessage(ws);
+    if (count > ABUSE_PER_SECOND) return this.dismiss(ws);
     const m = parseClientMessage(raw);
-    if (!m || (flooding && m.t !== 'build')) return;
+    // 짓기와 집으로 가기는 넘쳐도 반드시 답해야 기기가 서버와 어긋나지 않는다
+    if (!m || (count > MAX_MESSAGES_PER_SECOND && m.t !== 'build' && m.t !== 'home')) return;
     if (m.t === 'hello') return this.greet(ws, m.token);
 
     const { person } = tagOf(ws);
     if (!person) return;
     if (m.t === 'build') {
-      this.build(ws, person.id, m, flooding);
+      this.build(ws, person.id, m);
     } else if (m.t === 'home') {
       const home = plotFront(person.id);
       this.room.put(person.id, home);
-      send(ws, { t: 'fix', ...home });
+      send(ws, { t: 'fix', ...home, home: true });
       this.sendSoon();
     } else if (m.t === 'ask') {
       this.sendProblem(ws, person.id);
@@ -254,9 +258,9 @@ export class ClassObject extends DurableObject {
     send(ws, { t: 'stock', ...this.quiz.stock(person.id) });
   }
 
-  private build(ws: WebSocket, id: number, m: Extract<ClientMessage, { t: 'build' }>, flooding: boolean): void {
+  private build(ws: WebSocket, id: number, m: Extract<ClientMessage, { t: 'build' }>): void {
     const { n, x, y, z, block } = m;
-    const refusal = flooding ? 'other' : this.tryBuild(id, m);
+    const refusal = this.tryBuild(id, m);
     if (refusal) {
       send(ws, { t: 'refused', x, y, z, block: this.houses.plots[id].get(x, y, z), reason: refusal });
     } else {
@@ -273,7 +277,7 @@ export class ClassObject extends DurableObject {
     // 내 위치는 서버에 조금 늦게 오므로 나는 살피지 않는다. 기기가 몸에 걸치지 않는 칸을 고른다.
     const inTheWay = block !== Block.Empty && block !== Block.Door && y <= 1;
     if (inTheWay && this.room.people().some((p) => p.id !== id && overlaps(p, id, { x, z }))) return 'person';
-    const done = this.houses.build(id, x, y, z, block);
+    const done = this.houses.build(id, x, y, z, block, Date.now());
     return done === 'ok' ? null : done;
   }
 
@@ -326,12 +330,13 @@ export class ClassObject extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) if (tagOf(ws).person) sendText(ws, text);
   }
 
-  private isFlooding(ws: WebSocket): boolean {
+  /** 이 연결이 지금 1초 동안 보낸 메시지 수 */
+  private countMessage(ws: WebSocket): number {
     const now = Date.now();
     this.sweep();
     let t = this.traffic.get(ws);
     if (!t || now - t.from >= 1000) this.traffic.set(ws, (t = { from: now, count: 0 }));
-    return ++t.count > MAX_MESSAGES_PER_SECOND;
+    return ++t.count;
   }
 
   /** 노트북을 덮는 등 말없이 사라진 연결을 치운다. 누군가 움직일 때만 살핀다. */

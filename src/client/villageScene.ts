@@ -205,6 +205,12 @@ export function createVillage(
 
     setSigns(next) {
       scene.remove(signs);
+      signs.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        o.material.map?.dispose();
+        o.material.dispose();
+      });
       signs = plotSigns(next);
       scene.add(signs);
     },

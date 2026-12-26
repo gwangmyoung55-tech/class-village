@@ -72,6 +72,7 @@ function start(): void {
   const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen);
 
   function sendPosition(): void {
+    if (builder.goingHome) return;
     const p = village.player;
     if (p.x === sent.x && p.z === sent.z && p.heading === sent.heading) return;
     connection?.send({ t: 'move', x: p.x, z: p.z, heading: p.heading });
@@ -145,6 +146,9 @@ function start(): void {
       case 'said':
         return village.showPhrase(m.id, PHRASES[m.phrase]);
       case 'fix':
+        if (m.home) builder.goingHome = false;
+        // 집으로 가는 답을 기다리는 동안의 다른 답은 이미 지난 일이다
+        else if (builder.goingHome) break;
         sent = village.player = { x: m.x, z: m.z, heading: m.heading };
         break;
       case 'stock':
@@ -189,7 +193,7 @@ function start(): void {
     const playing = isPlaying();
     const others = remote.at(performance.now());
     village.setPeople(others);
-    village.update(dt, playing ? keyboard.read() : STILL);
+    village.update(dt, playing && !builder.goingHome ? keyboard.read() : STILL);
     builder.update(now);
     village.render();
     el('count').textContent = `지금 ${others.length + 1}명`;

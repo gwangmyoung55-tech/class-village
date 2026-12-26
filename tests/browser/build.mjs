@@ -7,13 +7,19 @@ const browser = await launch();
 const teacher = { source: 'teacher', problems: [{ text: '1 + 1', answer: '2', hint: '세어 봐요', solution: '2예요' }] };
 const make = () => makeClass(server.url, ['하람', '도윤'], 60, '시험 반', teacher);
 
-async function enter(code, i, size = { width: 900, height: 560 }) {
+async function enter(code, i, size = { width: 900, height: 560 }, delay = 0) {
   const page = await (await browser.newContext({ viewport: size })).newPage();
   page.setDefaultTimeout(20_000);
   Object.assign(page, { problems: [], sent: [] });
   page.on('console', (m) => m.type() === 'error' && page.problems.push(m.text()));
   page.on('pageerror', (e) => page.problems.push(String(e)));
   page.on('websocket', (ws) => ws.on('framesent', (f) => page.sent.push(String(f.payload))));
+  if (delay)
+    await page.routeWebSocket(/\/live$/, (ws) => {
+      const real = ws.connectToServer();
+      ws.onMessage((m) => setTimeout(() => real.send(m), delay));
+      real.onMessage((m) => setTimeout(() => ws.send(m), delay));
+    });
   await page.goto(server.url);
   await page.getByLabel('반 코드').fill(code);
   await page.keyboard.press('Enter');
@@ -74,11 +80,18 @@ await Promise.all([
     await a.keyboard.press('KeyR');
     await a.keyboard.press('Space');
     await until(b, 0, 3, 1, 11, 2);
+    await a.keyboard.press('KeyX');
+    await until(b, 0, 3, 1, 11, 0);
+    for (let i = 0; i < 3; i++) await a.keyboard.press('KeyE');
+    await a.keyboard.press('Space');
+    await a.getByText('문은 위아래로 두 칸을 놓아야 드나들 수 있어요').waitFor();
+    await a.keyboard.press('KeyX');
+    await until(b, 0, 3, 1, 11, 0);
     await a.keyboard.press('KeyF');
     await a.keyboard.press('KeyF'); // 바닥보다 내려가지 않는다
     await a.keyboard.press('KeyX');
     await until(b, 0, 3, 0, 11, 0);
-    await stock(a, 19);
+    await stock(a, 20);
     assert.deepEqual([...a.problems, ...b.problems], []);
   }),
 
@@ -148,6 +161,37 @@ await Promise.all([
     await page.waitForFunction((z) => window.__village.player.z > z + 1.5, still.z);
     await page.screenshot({ path: root + 'test-results/build-out.png' });
     assert.deepEqual(page.problems, []);
+  }),
+
+  run('인터넷이 느리고 다른 키를 누르고 있어도 H를 누르면 집터 앞에 머문다', async (enter) => {
+    const code = await make();
+    await Promise.all(['ArrowLeft', 'ArrowDown'].map(async (key, i) => {
+      const page = await enter(code, i, undefined, 150);
+      await home(page);
+      await hold(page, ['ArrowUp'], () => window.__village.player.z < -43);
+      await page.waitForTimeout(2000);
+      await page.keyboard.down(key);
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(250);
+      await page.keyboard.press('h');
+      await page.waitForFunction(() => window.__village.player.z > -33.6);
+      await page.waitForTimeout(500);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(1000);
+      assert.ok((await at(page)).z > -33.6, `${key}: 다시 집 안으로 끌려감`);
+      await page.keyboard.up('Space');
+      const front = () => page.evaluate((p) => [0, 1, 2, 3, 4, 5, 6].map((x) => window.__village.house(p).get(x, 0, 11)).join(''), i);
+      assert.equal(await front(), '0000000', `${key}: 누르고 있던 Space로 집 앞에 블록이 생김`);
+      const left = await count(page, i);
+      await page.keyboard.press('h');
+      // 집에 도착하기 전에 누른 것은 놓이지 않으므로 놓일 때까지 누른다
+      for (let t = 0; t < 40 && (await count(page, i)) === left; t++) {
+        await page.keyboard.press('Space');
+        await page.waitForTimeout(100);
+      }
+      await page.waitForTimeout(1000);
+      assert.equal(await count(page, i), left + 1, `${key}: 집 앞에서 놓을 수 없음`);
+    }));
   }),
 
   run('친구가 서 있으면 놓지 못하고 까닭을 알려 준다', async (enter) => {

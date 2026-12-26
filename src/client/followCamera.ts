@@ -27,7 +27,10 @@ export class FollowCamera {
   }
 
   update(player: Mover, dt: number, blockAt: BlockAt, lift = 0): { x: number; y: number; z: number } {
-    this.heading += (player.heading - this.heading) * (1 - Math.exp(-TURN_RATE * dt));
+    // 여러 바퀴 돌았어도 가까운 쪽으로만 돈다
+    const turn = player.heading - this.heading;
+    const nearest = turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI));
+    this.heading += nearest * (1 - Math.exp(-TURN_RATE * dt));
     this.lift += (lift - this.lift) * (1 - Math.exp(-LIFT_RATE * dt));
     const open = this.openReach(player, blockAt);
     const eased = this.reach + (1 - this.reach) * (1 - Math.exp(-RETURN_RATE * dt));

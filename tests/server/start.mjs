@@ -10,10 +10,11 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 
 export const freePort = () =>
   new Promise((resolve) => {
-    const s = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
+    // 운영체제가 잠깐씩 빌려주는 번호(32768부터)를 피해, 동시에 도는 시험과 겹치지 않게 한다
+    const port = 10_000 + Math.floor(Math.random() * 20_000);
+    const s = createServer();
+    s.once('error', () => resolve(freePort()));
+    s.listen(port, '127.0.0.1', () => s.close(() => resolve(port)));
   });
 
 export async function startServer({ devTools = true, port, folder, vars = {} } = {}) {

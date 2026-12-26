@@ -40,6 +40,8 @@ export class Builder {
   /** 누르고 있는 동안 같은 칸에 거듭하지 않는다 */
   private lastCell?: Cell;
   private actedAt = 0;
+  /** 집으로 보내 달라고 하고 답을 기다리는 중. 그동안 보낸 옛 자리는 서버가 나를 되돌려 놓게 한다. */
+  goingHome = false;
   private readonly bar = el('build');
   private readonly kinds: HTMLButtonElement[];
 
@@ -79,6 +81,7 @@ export class Builder {
       this.raise(-PLOT_H);
     }
     this.me = me;
+    this.goingHome = false;
     this.pending = [];
     this.village.setHouses(houses);
   }
@@ -86,6 +89,7 @@ export class Builder {
   /** 마을을 떠날 때 */
   reset(): void {
     this.held.clear();
+    this.goingHome = false;
     this.pending = [];
     this.village.setTarget(null);
   }
@@ -104,6 +108,8 @@ export class Builder {
       this.showStock();
       if (m.reason === 'person') this.notify('친구가 서 있어서 놓을 수 없어요');
       if (m.reason === 'stock') this.notifyEmpty();
+      if (m.reason === 'busy') this.notify('너무 빨라요. 잠깐 쉬었다가 해 보세요');
+      if (m.reason === 'save') this.notify('저장하지 못했어요. 선생님께 알려 주세요');
     }
   }
 
@@ -164,8 +170,11 @@ export class Builder {
   }
 
   private goHome(): void {
+    if (this.goingHome) return;
+    this.held.clear();
     this.raise(-PLOT_H);
     this.send({ t: 'home' });
+    this.goingHome = true;
   }
 
   private isNear(): boolean {
@@ -186,6 +195,7 @@ export class Builder {
 
   /** explain은 못 하는 까닭을 말해 줄지 */
   private act(verb: Verb, explain: boolean): void {
+    if (this.goingHome) return;
     const cell = this.target();
     if (!cell) {
       if (!explain) return;
@@ -207,6 +217,13 @@ export class Builder {
     this.village.setBlock(this.me, cell.x, cell.y, cell.z, block);
     this.send({ t: 'build', n: this.lastRequest, ...cell, block });
     this.showStock();
+    if (block === Block.Door && cell.y <= 1 && !this.hasDoorBeside(cell))
+      this.notify('문은 위아래로 두 칸을 놓아야 드나들 수 있어요');
+  }
+
+  private hasDoorBeside({ x, y, z }: Cell): boolean {
+    const house = this.village.house(this.me);
+    return [y - 1, y + 1].some((level) => house.get(x, level, z) === Block.Door);
   }
 
   /** 아직 답을 기다리는 칸은 내가 본 대로 둔다. 마지막 답이 오면 서버와 같아진다. */

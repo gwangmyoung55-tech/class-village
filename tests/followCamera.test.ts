@@ -54,3 +54,10 @@ test('올라간 카메라도 지붕 속으로 들어가지 않는다', () => {
   const roof = (_x: number, y: number) => y > 4 && y < 5;
   for (let i = 0; i < 180; i++) expect(cam.update(player, 1 / 60, roof, 8).y).toBeLessThan(4);
 });
+
+test('여러 바퀴 돈 뒤 집으로 가도 카메라가 빙빙 돌지 않는다', () => {
+  const cam = new FollowCamera({ ...player, heading: 10 * Math.PI });
+  const p = cam.update(player, 1 / 60, clear);
+  expect(p.x).toBeCloseTo(0);
+  expect(p.z).toBeCloseTo(5);
+});
