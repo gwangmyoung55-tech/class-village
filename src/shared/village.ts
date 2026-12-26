@@ -1,8 +1,10 @@
-import { MAX_STUDENTS } from './constants';
+import { MAX_STUDENTS, PLOT_D } from './constants';
+import type { Mover } from './movement';
 import { Block, type PlotGrid } from './plotGrid';
 
 export type Solid = (x: number, z: number) => boolean;
 export type BlockAt = (x: number, y: number, z: number) => boolean;
+type FindBlock = (x: number, y: number, z: number) => Block;
 
 export const RIVER = { minX: 52, maxX: 60 };
 export const WORLD = { minX: -52, maxX: 76, minZ: -52, maxZ: 52 };
@@ -26,27 +28,42 @@ export function plotOrigin(i: number): { x: number; z: number } {
   return { x: cx * PITCH + FIRST, z: cz * PITCH + FIRST };
 }
 
-/** 마을 좌표의 그 자리에 블록이 있는지 알려 주는 함수를 만든다. */
-export function makeBlockAt(plots: PlotGrid[]): BlockAt {
+/** 집터를 바라보며 바로 첫 블록을 놓을 수 있는 자리. 팻말을 가리지 않게 왼쪽에 선다. */
+export function plotFront(i: number): Mover {
+  const { x, z } = plotOrigin(i);
+  return { x: x + 3.5, z: z + PLOT_D + 0.5, heading: 0 };
+}
+
+function makeFindBlock(plots: PlotGrid[]): FindBlock {
   const byCell = new Map(plots.map((g, i) => [PLOT_CELLS[i].cx + PLOT_CELLS[i].cz * COLUMNS, g]));
   return (x, y, z) => {
     const cx = Math.floor((x - FIRST) / PITCH);
     const cz = Math.floor((z - FIRST) / PITCH);
-    if (cx < 0 || cx >= COLUMNS) return false;
+    if (cx < 0 || cx >= COLUMNS) return Block.Empty;
     const g = byCell.get(cx + cz * COLUMNS);
-    if (!g) return false;
+    if (!g) return Block.Empty;
     const bx = Math.floor(x - FIRST - cx * PITCH);
     const bz = Math.floor(z - FIRST - cz * PITCH);
-    return g.get(bx, Math.floor(y), bz) !== Block.Empty;
+    return g.get(bx, Math.floor(y), bz);
   };
 }
 
-/** 그 자리를 걸어서 지날 수 없는지 알려 주는 함수를 만든다. */
+/** 마을 좌표의 그 자리에 블록이 있는지 알려 주는 함수를 만든다. */
+export function makeBlockAt(plots: PlotGrid[]): BlockAt {
+  const find = makeFindBlock(plots);
+  return (x, y, z) => find(x, y, z) !== Block.Empty;
+}
+
+/** 그 자리를 걸어서 지날 수 없는지 알려 주는 함수를 만든다. 문은 지나갈 수 있다. */
 export function makeSolid(plots: PlotGrid[]): Solid {
-  const blockAt = makeBlockAt(plots);
+  const find = makeFindBlock(plots);
+  const blocks = (x: number, y: number, z: number) => {
+    const block = find(x, y, z);
+    return block !== Block.Empty && block !== Block.Door;
+  };
   return (x, z) => {
     if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;
     if (x >= RIVER.minX && x <= RIVER.maxX) return true;
-    return blockAt(x, 0, z) || blockAt(x, 1, z);
+    return blocks(x, 0, z) || blocks(x, 1, z);
   };
 }

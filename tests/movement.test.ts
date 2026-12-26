@@ -36,3 +36,13 @@ test('벽에 비스듬히 부딪히면 벽을 따라 미끄러진다', () => {
   expect(Math.abs(m.x)).toBeGreaterThan(2);
   expect(m.z).toBeGreaterThan(-2);
 });
+
+test('블록에 몸이 걸쳐 있어도 끼지 않고 빠져나온다', () => {
+  const solid = (x: number, z: number) => x > 0.2 && x < 1.2 && Math.abs(z) < 0.5;
+  let m = { x: 0, z: 0, heading: -Math.PI / 2 };
+  for (let i = 0; i < 30; i++) m = stepMover(m, { forward: 1, turn: 0 }, 1 / 60, solid);
+  expect(m.x).toBeLessThan(-1);
+  m = { x: 0, z: 0, heading: Math.PI / 2 };
+  for (let i = 0; i < 30; i++) m = stepMover(m, { forward: 1, turn: 0 }, 1 / 60, solid);
+  expect(m.x).toBeLessThanOrEqual(0.2);
+});

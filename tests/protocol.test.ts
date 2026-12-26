@@ -37,3 +37,12 @@ test('문제 달라는 말과 답', () => {
   for (const bad of [{ id: 1.5 }, { id: '3' }, { attempt: null }, { text: 7 }, { text: 'ㄱ'.repeat(41) }])
     expect(parseClientMessage(JSON.stringify({ ...ok, ...bad }))).toBeNull();
 });
+
+test('블록 놓기와 집으로 가기', () => {
+  expect(parseClientMessage('{"t":"home"}')).toEqual({ t: 'home' });
+  const ok = { t: 'build', n: 1, x: 0, y: 9, z: 11, block: 6 };
+  expect(parseClientMessage(JSON.stringify(ok))).toEqual(ok);
+  expect(parseClientMessage(JSON.stringify({ ...ok, block: 0 }))).toEqual({ ...ok, block: 0 });
+  for (const bad of [{ x: 12 }, { x: -1 }, { y: 10 }, { z: 0.5 }, { z: '1' }, { block: 7 }, { block: -1 }, { n: null }])
+    expect(parseClientMessage(JSON.stringify({ ...ok, ...bad }))).toBeNull();
+});

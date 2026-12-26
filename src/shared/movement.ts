@@ -7,7 +7,8 @@ export type Mover = { x: number; z: number; heading: number };
 export type MoveInput = { forward: number; turn: number };
 
 const TURN_SPEED = 2.5;
-const RADIUS = 0.3;
+/** 몸의 반지름 */
+export const RADIUS = 0.3;
 const MAX_DT = 0.1;
 const MAX_STEP = 0.2;
 
@@ -21,13 +22,15 @@ export function stepMover(m: Mover, input: MoveInput, dt: number, solid: Solid):
 
   let { x, z } = m;
   for (let i = 0; i < steps; i++) {
-    if (!blocked(x + dx, z, solid)) x += dx;
-    if (!blocked(x, z + dz, solid)) z += dz;
+    // 친구가 놓은 블록에 이미 걸쳐 있으면, 몸 한가운데만 보고 빠져나오게 한다
+    const stuck = blocked(x, z, solid) ? solid : (a: number, b: number) => blocked(a, b, solid);
+    if (!stuck(x + dx, z)) x += dx;
+    if (!stuck(x, z + dz)) z += dz;
   }
   return { x, z, heading };
 }
 
-function blocked(x: number, z: number, solid: Solid): boolean {
+export function blocked(x: number, z: number, solid: Solid): boolean {
   return (
     solid(x - RADIUS, z - RADIUS) ||
     solid(x + RADIUS, z - RADIUS) ||

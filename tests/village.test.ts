@@ -39,3 +39,12 @@ test('카메라용 확인은 모든 높이의 블록을 보고 강은 막지 않
   expect(blockAt(x + 5.5, 10.5, z + 5.5)).toBe(false);
   expect(blockAt(56, 1, 0)).toBe(false);
 });
+
+test('문은 걸어서 지나가지만 카메라에는 막힌다', () => {
+  const plots = Array.from({ length: 30 }, () => new PlotGrid());
+  plots[2].set(5, 0, 5, Block.Door);
+  plots[2].set(5, 1, 5, Block.Door);
+  const { x, z } = plotOrigin(2);
+  expect(makeSolid(plots)(x + 5.5, z + 5.5)).toBe(false);
+  expect(makeBlockAt(plots)(x + 5.5, 0.5, z + 5.5)).toBe(true);
+});

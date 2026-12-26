@@ -9,6 +9,7 @@ export enum Block {
   Door = 5,
   Window = 6,
 }
+export const LAST_BLOCK = Block.Window;
 
 /** 한 학생의 집터. 좌표는 집터 안에서의 칸 번호이고 y가 위다. */
 export class PlotGrid {
@@ -28,9 +29,34 @@ export class PlotGrid {
   count(): number {
     return this.cells.reduce((n, b) => n + (b === Block.Empty ? 0 : 1), 0);
   }
+
+  /** 이어진 같은 칸을 '몇 개(36진수) + 블록(A가 빈 칸)'으로 묶은 글. 끝의 빈 칸은 적지 않는다. */
+  encode(): string {
+    let text = '';
+    for (let i = 0; i < this.cells.length; ) {
+      const block = this.cells[i];
+      let end = i + 1;
+      while (end < this.cells.length && this.cells[end] === block) end++;
+      if (block !== Block.Empty || end < this.cells.length)
+        text += (end - i).toString(36) + String.fromCharCode(65 + block);
+      i = end;
+    }
+    return text;
+  }
+
+  load(text: string): void {
+    this.cells.fill(Block.Empty);
+    let i = 0;
+    for (const [, count, letter] of text.matchAll(/([0-9a-z]+)([A-Z])/g)) {
+      const block = letter.charCodeAt(0) - 65;
+      const end = i + parseInt(count, 36);
+      if (block <= LAST_BLOCK) this.cells.fill(block, i, end);
+      i = end;
+    }
+  }
 }
 
-function inside(x: number, y: number, z: number): boolean {
+export function inside(x: number, y: number, z: number): boolean {
   return x >= 0 && x < PLOT_W && y >= 0 && y < PLOT_H && z >= 0 && z < PLOT_D;
 }
 

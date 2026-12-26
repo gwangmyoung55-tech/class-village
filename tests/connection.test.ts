@@ -28,7 +28,7 @@ class FakeSocket {
   }
 }
 const last = () => FakeSocket.all[FakeSocket.all.length - 1];
-const welcome: ServerMessage = { t: 'welcome', you: 0, people: [], plots: [] };
+const welcome: ServerMessage = { t: 'welcome', you: 0, people: [], plots: [], houses: [] };
 let states: string[];
 let c: Connection;
 

@@ -1,4 +1,5 @@
 import type { Mover } from './movement';
+import { inside, LAST_BLOCK, type Block } from './plotGrid';
 
 /** 색 번호. 실제 색은 화면 쪽에서 정한다. */
 export type Look = { hair: number; shirt: number };
@@ -11,6 +12,9 @@ export type ClientMessage =
   | { t: 'move'; x: number; z: number; heading: number }
   | { t: 'say'; phrase: number }
   | { t: 'ask' }
+  /** 내 집터의 칸을 바꾼다. block이 0이면 부순다. n은 1씩 커지는 요청 번호 */
+  | { t: 'build'; n: number; x: number; y: number; z: number; block: Block }
+  | { t: 'home' }
   | { t: 'answer'; id: number; attempt: number; text: string };
 
 /** 학생에게 보이는 문제. 정답과 풀이는 담지 않는다. */
@@ -34,9 +38,12 @@ export type Result = { id: number; attempt: number } & (
   | { kind: 'form' | 'reduce' }
 );
 
+export type BuiltCell = [plot: number, x: number, y: number, z: number, block: Block];
+/** person: 다른 아이가 서 있음, other: 알릴 까닭이 없는 어긋남 */
+export type Refusal = 'stock' | 'person' | 'other';
 export type ByeReason = 'closed' | 'replaced' | 'login';
 export type ServerMessage =
-  | { t: 'welcome'; you: number; people: Person[]; plots: PlotSign[] }
+  | { t: 'welcome'; you: number; people: Person[]; plots: PlotSign[]; houses: string[] }
   | { t: 'joined'; person: Person }
   | { t: 'left'; id: number }
   | { t: 'moves'; moves: Move[] }
@@ -45,7 +52,11 @@ export type ServerMessage =
   | { t: 'bye'; reason: ByeReason }
   | { t: 'problem'; problem: ProblemView }
   | { t: 'result'; result: Result }
-  | { t: 'stock'; blocks: number; bait: number };
+  /** n번 요청까지 셈한 재료 */
+  | { t: 'stock'; blocks: number; bait: number; n?: number }
+  | { t: 'built'; cells: BuiltCell[] }
+  /** 바꾸지 못했다. block은 그 칸에 실제로 있는 블록 */
+  | { t: 'refused'; x: number; y: number; z: number; block: Block; reason: Refusal };
 
 export const PHRASES = [
   '안녕!',
@@ -81,6 +92,15 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const { phrase } = m;
       return isNumber(phrase) && Number.isInteger(phrase) && phrase >= 0 && phrase < PHRASES.length
         ? { t: 'say', phrase }
+        : null;
+    }
+    case 'home':
+      return { t: 'home' };
+    case 'build': {
+      const { n, x, y, z, block } = m;
+      return [n, x, y, z, block].every(Number.isInteger) &&
+        inside(x as number, y as number, z as number) && (block as number) >= 0 && (block as number) <= LAST_BLOCK
+        ? ({ t: 'build', n, x, y, z, block } as ClientMessage)
         : null;
     }
     case 'ask':

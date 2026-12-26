@@ -48,6 +48,14 @@ export class Room {
     return 'ok';
   }
 
+  /** 거리를 따지지 않고 옮긴다. */
+  put(id: number, to: Mover): void {
+    const seat = this.seats.get(id);
+    if (!seat) return;
+    seat.person = { ...seat.person, ...to };
+    this.moved.add(id);
+  }
+
   say(id: number, now: number): boolean {
     const seat = this.seats.get(id);
     if (!seat || now - seat.saidAt < SAY_EVERY_MS) return false;

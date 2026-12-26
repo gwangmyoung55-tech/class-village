@@ -59,3 +59,10 @@ test('말은 1초에 한 번', () => {
   expect(room.say(1, 6000)).toBe(true);
   expect(room.say(9, 6000)).toBe(false);
 });
+
+test('집으로 보낼 때는 거리를 따지지 않고, 다른 아이들에게도 알린다', () => {
+  room.join({ id: 5, name: '나', look: { hair: 0, shirt: 0 }, x: 0, z: 0, heading: 0 }, 0);
+  room.put(5, { x: 40, z: -40, heading: 1 });
+  expect(room.get(5)).toMatchObject({ x: 40, z: -40, heading: 1 });
+  expect(room.takeMoves()).toContainEqual([5, 40, -40, 1]);
+});
