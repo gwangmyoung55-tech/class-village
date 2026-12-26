@@ -84,7 +84,8 @@ legend {
 .top > * {
   pointer-events: auto;
 }
-#count {
+#count,
+#stock {
   padding: 10px 18px;
   border-radius: 12px;
   background: #27314a;
@@ -104,7 +105,8 @@ legend {
   pointer-events: none;
 }
 #phrases button,
-#quit {
+#quit,
+#quiz-open {
   min-height: 44px;
   padding: 0 14px;
   font-size: 16px;
@@ -116,5 +118,6 @@ kbd {
   font-size: 13px;
 }
 #retrying {
+  z-index: 1;
   top: 40%;
 }

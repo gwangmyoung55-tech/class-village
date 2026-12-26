@@ -1,5 +1,6 @@
 import { HAIRS, SHIRTS } from '../shared/looks';
 import type { Look } from '../shared/protocol';
+import { moveBetweenButtons } from './arrowButtons';
 
 export type Session = { code: string; token: string };
 type ClassInfo = { name: string; open: boolean; students: string[] };
@@ -170,13 +171,4 @@ function swatches(name: 'hair' | 'shirt', colors: number[], labels: string[]): v
       return label;
     }),
   );
-}
-
-function moveBetweenButtons(e: KeyboardEvent): void {
-  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.code];
-  if (!step) return;
-  e.preventDefault();
-  const buttons = [...(e.currentTarget as HTMLElement).querySelectorAll('button')];
-  const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  buttons[(at + step + buttons.length) % buttons.length].focus();
 }

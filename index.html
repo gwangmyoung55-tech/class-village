@@ -65,11 +65,39 @@
       </div>
     </main>
     <main id="playing" hidden>
-      <div class="top">
-        <div id="count" role="status"></div>
-        <button type="button" id="quit">나가기</button>
+      <div id="top" class="top">
+        <div class="group">
+          <div id="count" role="status"></div>
+          <div id="stock" role="status"></div>
+        </div>
+        <div class="group">
+          <button type="button" id="quiz-open" class="main"><kbd>P</kbd> 문제 풀기</button>
+          <button type="button" id="quit">나가기</button>
+        </div>
       </div>
       <div id="phrases"></div>
+      <section id="quiz" class="panel" role="dialog" aria-modal="true" aria-labelledby="quiz-unit" tabindex="-1" hidden>
+        <h1 id="quiz-unit"></h1>
+        <p id="quiz-text"></p>
+        <form id="quiz-form" novalidate hidden>
+          <label for="quiz-input">답</label>
+          <input id="quiz-input" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
+          <span id="quiz-suffix"></span>
+          <button id="quiz-submit" class="main">답하기</button>
+        </form>
+        <div id="quiz-choices"></div>
+        <div id="quiz-hint" hidden><strong>힌트</strong> <span id="quiz-hint-text"></span></div>
+        <div id="quiz-solution" hidden>
+          <strong>정답</strong> <span id="quiz-answer"></span>
+          <p id="quiz-steps"></p>
+        </div>
+        <p id="quiz-status" role="status"></p>
+        <p id="quiz-wait"></p>
+        <div class="buttons">
+          <button type="button" id="quiz-next" class="main" hidden></button>
+          <button type="button" id="quiz-close"><kbd>Esc</kbd> 마을로</button>
+        </div>
+      </section>
     </main>
     <div id="retrying" class="bar" role="status" hidden>다시 연결하고 있어요</div>
     <script type="module" src="/src/client/game.ts"></script>

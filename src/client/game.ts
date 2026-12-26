@@ -7,6 +7,7 @@ import { Keyboard } from './keyboard';
 import { Login, type Session } from './login';
 import './panels.css';
 import { phraseBar } from './phraseBar';
+import { QuizPanel } from './quizPanel';
 import { RemotePeople } from './remotePeople';
 import './style.css';
 import { createVillage, type Village } from './villageScene';
@@ -46,7 +47,6 @@ function start(): void {
   window.__village = village;
   window.addEventListener('resize', village.resize);
 
-  const keyboard = new Keyboard(window, () => screen === 'playing');
   const remote = new RemotePeople();
   let connection: Connection | undefined;
   let online = false;
@@ -54,6 +54,9 @@ function start(): void {
   let sentAt = 0;
   let lost = false;
   let troubleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online);
+  const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen);
 
   const login = new Login(show, (session) => {
     sessionStorage.setItem(SAVED, JSON.stringify(session));
@@ -83,6 +86,7 @@ function start(): void {
   async function quit(): Promise<void> {
     connection?.close();
     online = false;
+    quiz.reset();
     el('retrying').hidden = true;
     const saved = sessionStorage.getItem(SAVED);
     sessionStorage.removeItem(SAVED);
@@ -106,6 +110,7 @@ function start(): void {
         sent = village.player;
         remote.reset(m.people.filter((p) => p !== me), now);
         if (!lost) show('playing');
+        quiz.resume();
         break;
       }
       case 'joined':
@@ -119,6 +124,12 @@ function start(): void {
       case 'fix':
         sent = village.player = { x: m.x, z: m.z, heading: m.heading };
         break;
+      case 'stock':
+        el('stock').textContent = `블록 ${m.blocks} · 미끼 ${m.bait}`;
+        break;
+      case 'problem':
+      case 'result':
+        return quiz.receive(m);
       case 'bye':
         return leave(m.reason);
     }
@@ -127,6 +138,7 @@ function start(): void {
   function leave(reason: ByeReason): void {
     el('retrying').hidden = true;
     online = false;
+    quiz.reset();
     sessionStorage.removeItem(SAVED);
     remote.reset([], 0);
     if (lost) return;
@@ -134,7 +146,7 @@ function start(): void {
     else show(reason);
   }
 
-  phraseBar(el('phrases'), () => screen === 'playing' && online, (phrase) => connection?.send({ t: 'say', phrase }));
+  phraseBar(el('phrases'), () => screen === 'playing' && online && !quiz.isOpen, (phrase) => connection?.send({ t: 'say', phrase }));
   el('quit').onclick = quit;
   el('give-up').onclick = quit;
   for (const b of document.querySelectorAll<HTMLElement>('.to-start')) b.onclick = () => login.start();
@@ -149,7 +161,7 @@ function start(): void {
     if (lost) return;
     const dt = Math.max(0, now - last) / 1000;
     last = now;
-    const playing = screen === 'playing' && online;
+    const playing = screen === 'playing' && online && !quiz.isOpen;
     const others = remote.at(performance.now());
     village.setPeople(others);
     village.update(dt, playing ? keyboard.read() : STILL);
