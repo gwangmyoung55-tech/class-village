@@ -6,6 +6,7 @@ const UP = 3;
 const EYE = 1.3;
 const TURN_RATE = 5;
 const RETURN_RATE = 3;
+const LIFT_RATE = 4;
 const STEP = 0.02;
 const CLEARANCE = 0.25;
 
@@ -13,6 +14,8 @@ const CLEARANCE = 0.25;
 export class FollowCamera {
   private heading: number;
   private reach = 1;
+  /** 높은 곳에 지을 때 더 올라간 만큼 */
+  lift = 0;
 
   constructor(player: Mover) {
     this.heading = player.heading;
@@ -23,8 +26,9 @@ export class FollowCamera {
     return this.reach < 0.2;
   }
 
-  update(player: Mover, dt: number, blockAt: BlockAt): { x: number; y: number; z: number } {
+  update(player: Mover, dt: number, blockAt: BlockAt, lift = 0): { x: number; y: number; z: number } {
     this.heading += (player.heading - this.heading) * (1 - Math.exp(-TURN_RATE * dt));
+    this.lift += (lift - this.lift) * (1 - Math.exp(-LIFT_RATE * dt));
     const open = this.openReach(player, blockAt);
     const eased = this.reach + (1 - this.reach) * (1 - Math.exp(-RETURN_RATE * dt));
     this.reach = Math.min(open, eased);
@@ -44,7 +48,7 @@ export class FollowCamera {
   private at(player: Mover, reach: number): { x: number; y: number; z: number } {
     return {
       x: player.x - Math.sin(this.heading) * BACK * reach,
-      y: EYE + (UP - EYE) * reach,
+      y: EYE + (UP + this.lift - EYE) * reach,
       z: player.z + Math.cos(this.heading) * BACK * reach,
     };
   }

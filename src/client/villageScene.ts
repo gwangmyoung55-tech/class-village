@@ -2,15 +2,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAX_STUDENTS, PLOT_D, PLOT_W, WALK_SPEED } from '../shared/constants';
 import { stepMover, type Mover, type MoveInput } from '../shared/movement';
-import type { PlotGrid } from '../shared/plotGrid';
+import { Block, type PlotGrid } from '../shared/plotGrid';
 import type { Look, PlotSign } from '../shared/protocol';
 import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD } from '../shared/village';
 import { backStar, Characters } from './character';
 import { FollowCamera } from './followCamera';
 import { NameTags } from './nameTags';
-import { buildPlotMesh } from './plotMesh';
+import { BLOCK_COLORS, buildPlotMesh } from './plotMesh';
 import { plotSigns } from './plotSigns';
 import type { DrawnPerson } from './remotePeople';
+
+/** 놓거나 부술 칸. block은 지금 고른 블록 */
+export type Target = { x: number; y: number; z: number; block: Block };
 
 export type Village = {
   player: Mover;
@@ -30,6 +33,12 @@ export type Village = {
   setPeople(people: DrawnPerson[]): void;
   setSigns(signs: PlotSign[]): void;
   showPhrase(id: number, text: string): void;
+  /** 서버가 보낸 모든 집. 집터 번호 순서 */
+  setHouses(houses: string[]): void;
+  setBlock(plot: number, x: number, y: number, z: number, block: Block): void;
+  house(plot: number): PlotGrid;
+  /** 내 집터에서 반짝일 칸 */
+  setTarget(target: Target | null): void;
   /** 자동 시험용: 지금 보이는 다른 아이들과 떠 있는 말 */
   seen(): { people: DrawnPerson[]; phraseOf(id: number): string | undefined };
 };
@@ -40,6 +49,8 @@ const WATER = 0x4db3dc;
 const SKY = 0xa9dcf5;
 const ROADS = [-48, -32, -16, 0, 16, 32, 48];
 const TREES = 80;
+/** 여럿이 한꺼번에 지어도 버벅거리지 않도록 한 프레임에 다시 그리는 집 수 */
+const REBUILDS_PER_FRAME = 2;
 
 /** 3D를 쓸 수 없는 기기에서는 오류를 던진다. */
 export function createVillage(
@@ -61,25 +72,35 @@ export function createVillage(
 
   scene.add(ground(), bridge(), ...trees());
   const houseMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
-  plots.forEach((grid, i) => {
-    if (grid.count() === 0) return;
-    const { positions, normals, colors, indices } = buildPlotMesh(grid);
+  const houses = plots.map((_, i) => {
+    const house = new THREE.Mesh(new THREE.BufferGeometry(), houseMaterial);
+    const { x, z } = plotOrigin(i);
+    house.position.set(x, 0, z);
+    house.visible = false;
+    scene.add(house);
+    return house;
+  });
+  const dirty = new Set<number>();
+  const rebuild = (i: number) => {
+    dirty.delete(i);
+    houses[i].geometry.dispose();
+    const { positions, normals, colors, indices } = buildPlotMesh(plots[i]);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-    const house = new THREE.Mesh(geometry, houseMaterial);
-    const { x, z } = plotOrigin(i);
-    house.position.set(x, 0, z);
-    scene.add(house);
-  });
+    houses[i].geometry = geometry;
+    houses[i].visible = indices.length > 0;
+  };
+  plots.forEach((_, i) => rebuild(i));
 
   const people = new Characters(MAX_STUDENTS);
   const star = backStar();
   const tags = new NameTags();
   let signs = plotSigns([]);
-  scene.add(people.object, star, tags.object, signs);
+  const marker = targetMarker();
+  scene.add(people.object, star, tags.object, signs, marker.object);
 
   const start: Mover = { ...SPAWN, heading: 0 };
   let follow = new FollowCamera(start);
@@ -87,6 +108,7 @@ export function createVillage(
   let me = 0;
   let others: DrawnPerson[] = [];
   let scale = 1;
+  let target: Target | null = null;
 
   const village: Village = {
     player: start,
@@ -106,13 +128,14 @@ export function createVillage(
 
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
-      const eye = follow.update(now, dt, blockAt);
+      const eye = follow.update(now, dt, blockAt, target ? Math.max(0, target.y - 1) : 0);
       star.visible = !follow.insideHead;
       if (follow.insideHead) people.hideBody(me);
       people.commit();
       camera.position.set(eye.x, eye.y, eye.z);
       // 캐릭터보다 조금 앞을 바라본다
-      camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4, now.z - Math.cos(now.heading) * 0.5);
+      camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4 + follow.lift * 0.75, now.z - Math.cos(now.heading) * 0.5);
+      if (target) marker.pulse(time);
       const clock = performance.now();
       for (const p of [...others, { id: me, ...now }]) tags.place(p.id, p, camera.position, clock);
     },
@@ -124,6 +147,8 @@ export function createVillage(
     },
 
     render() {
+      if (dirty.has(me)) rebuild(me);
+      for (const i of [...dirty].slice(0, REBUILDS_PER_FRAME)) rebuild(i);
       renderer.render(scene, camera);
     },
 
@@ -179,12 +204,66 @@ export function createVillage(
       tags.say(id, text, performance.now());
     },
 
+    setHouses(next) {
+      next.forEach((text, i) => {
+        if (plots[i].encode() === text) return;
+        plots[i].load(text);
+        dirty.add(i);
+      });
+    },
+
+    setBlock(plot, x, y, z, block) {
+      if (plots[plot].get(x, y, z) === block) return;
+      plots[plot].set(x, y, z, block);
+      dirty.add(plot);
+    },
+
+    house: (plot) => plots[plot],
+
+    setTarget(next) {
+      target = next;
+      marker.object.visible = next !== null;
+      if (!next) return;
+      const { x, z } = plotOrigin(me);
+      const full = plots[me].get(next.x, next.y, next.z) !== Block.Empty;
+      marker.show(x + next.x, next.y, z + next.z, full ? null : BLOCK_COLORS[next.block]);
+    },
+
     seen() {
       return { people: others, phraseOf: (id) => tags.phraseOf(id) };
     },
   };
   village.resize();
   return village;
+}
+
+/** 놓일 자리에서 반짝이는 네모와, 높이를 가늠하게 하는 바닥 표시 */
+function targetMarker() {
+  const box = new THREE.BoxGeometry(1.03, 1.03, 1.03);
+  const fill = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x27314a }));
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x27314a, transparent: true, opacity: 0.35, depthWrite: false }),
+  );
+  const object = new THREE.Group();
+  object.add(fill, edges, floor);
+  object.visible = false;
+  let strength = 0;
+  return {
+    object,
+    /** 색이 없으면 이미 블록이 있어 부술 수 있는 칸이다 */
+    show(x: number, y: number, z: number, color: number | null) {
+      object.position.set(x + 0.5, y + 0.5, z + 0.5);
+      floor.position.y = 0.02 - (y + 0.5);
+      fill.material.color.setHex(color ?? 0xffffff);
+      edges.material.color.setHex(color === null ? 0xd0342c : 0x27314a);
+      strength = color === null ? 0.12 : 0.4;
+    },
+    pulse(time: number) {
+      fill.material.opacity = strength + 0.15 * Math.sin(time * 6);
+    },
+  };
 }
 
 /** 다른 아이들: 길을 따라 네모나게 돈다 */
