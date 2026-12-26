@@ -3,7 +3,6 @@
   "name": "class-village",
   "main": "src/server/worker.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "dist/game", "run_worker_first": ["/api/*", "/dev/*"] },
   "workers_dev": true,
   "preview_urls": false,
   // 인터넷 주소 하나에서 1분에 600번까지

@@ -1,3 +1,4 @@
+import game from '../../dist/game/index.html';
 import { MAX_STUDENTS } from '../shared/constants';
 import { isLook } from '../shared/looks';
 import type { ClassObject, EnterRequest, NewClass } from './classObject';
@@ -22,6 +23,10 @@ const ENTER_STATUS = { none: 404, closed: 403, wrong: 401, locked: 423 };
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (pathname === '/' && (request.method === 'GET' || request.method === 'HEAD'))
+      return new Response(game, {
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'max-age=300' },
+      });
     if (pathname === '/dev/class' && request.method === 'POST' && (await mayCreate(request, env)))
       return createClass(request, env);
 
