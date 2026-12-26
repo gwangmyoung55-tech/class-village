@@ -1,4 +1,6 @@
+import { MAX_STUDENTS } from '../shared/constants';
 import type { MoveInput } from '../shared/movement';
+import { sampleHouse } from '../shared/sampleHouse';
 import { Keyboard } from './keyboard';
 import { verdict, type SpeedResult, type Verdict } from './speedMeter';
 import { SpeedTest } from './speedTest';
@@ -34,7 +36,8 @@ function show(screen: (typeof SCREENS)[number]): void {
 function start(): void {
   let village: Village;
   try {
-    village = createVillage(canvas);
+    const plots = Array.from({ length: MAX_STUDENTS }, (_, i) => sampleHouse(i));
+    village = createVillage(canvas, { plots, crowd: true });
   } catch {
     show('no-3d');
     return;

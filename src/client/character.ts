@@ -1,8 +1,8 @@
 import * as THREE from 'three';
+import { HAIRS, SHIRTS } from '../shared/looks';
 import type { Mover } from '../shared/movement';
+import type { Look } from '../shared/protocol';
 
-const SHIRTS = [0x3f7fe0, 0xe8604c, 0x6bbf59, 0xffb13d, 0xb77be0, 0x2fa59a, 0xf08bb4];
-const HAIRS = [0x4a2f22, 0x222831, 0x7a4a2a, 0x3d2c25];
 const PANTS = [0x34405e, 0x6a4b3a, 0x4d5a88];
 const SKIN = 0xf3c6a0;
 const EYE = 0x33262a;
@@ -11,11 +11,11 @@ const EYE = 0x33262a;
 type Part = {
   size: [number, number, number];
   at: [number, number, number];
-  color: (person: number) => number;
+  color: (person: number, look: Look) => number;
   swing?: number;
 };
-const shirt = (i: number) => SHIRTS[i % SHIRTS.length];
-const hair = (i: number) => HAIRS[i % HAIRS.length];
+const shirt = (_: number, look: Look) => SHIRTS[look.shirt];
+const hair = (_: number, look: Look) => HAIRS[look.hair];
 const pants = (i: number) => PANTS[i % PANTS.length];
 const PARTS: Part[] = [
   { size: [0.22, 0.5, 0.24], at: [-0.13, 0.25, 0], color: pants, swing: 1 },
@@ -44,12 +44,6 @@ export class Characters {
       new THREE.MeshLambertMaterial(),
       count * PARTS.length,
     );
-    const color = new THREE.Color();
-    for (let i = 0; i < count; i++)
-      PARTS.forEach((part, k) =>
-        this.bodies.setColorAt(i * PARTS.length + k, color.setHex(part.color(i))),
-      );
-
     this.shadows = new THREE.InstancedMesh(
       new THREE.CircleGeometry(0.45, 16).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x1d3a1a, transparent: true, opacity: 0.25, depthWrite: false }),
@@ -60,6 +54,18 @@ export class Characters {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.object.add(mesh);
     }
+    for (let i = 0; i < count; i++) this.setLook(i, { hair: i % HAIRS.length, shirt: i % SHIRTS.length });
+  }
+
+  setLook(i: number, look: Look): void {
+    PARTS.forEach((part, k) => this.bodies.setColorAt(i * PARTS.length + k, paint.setHex(part.color(i, look))));
+    this.bodies.instanceColor!.needsUpdate = true;
+  }
+
+  /** 마을에 없는 사람 */
+  hide(i: number): void {
+    this.hideBody(i);
+    this.shadows.setMatrixAt(i, local);
   }
 
   /** 그림자만 남기고 몸을 숨긴다 */
@@ -96,6 +102,7 @@ export class Characters {
   }
 }
 
+const paint = new THREE.Color();
 const base = new THREE.Matrix4();
 const local = new THREE.Matrix4();
 const shape = new THREE.Matrix4();

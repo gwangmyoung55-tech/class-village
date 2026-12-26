@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAX_STUDENTS, PLOT_D, PLOT_W, WALK_SPEED } from '../shared/constants';
 import { stepMover, type Mover, type MoveInput } from '../shared/movement';
-import { sampleHouse } from '../shared/sampleHouse';
+import type { PlotGrid } from '../shared/plotGrid';
+import type { Look, PlotSign } from '../shared/protocol';
 import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD } from '../shared/village';
 import { backStar, Characters } from './character';
 import { FollowCamera } from './followCamera';
+import { NameTags } from './nameTags';
 import { buildPlotMesh } from './plotMesh';
+import { plotSigns } from './plotSigns';
+import type { DrawnPerson } from './remotePeople';
 
 export type Village = {
   player: Mover;
@@ -20,6 +24,14 @@ export type Village = {
   stats(): { drawCalls: number; triangles: number };
   /** 그래픽 장치 이름 */
   gpuName(): string;
+  /** 내 학생 번호와 모습 */
+  setMe(id: number, look: Look): void;
+  /** 나를 뺀 다른 아이들. 프레임마다 update 앞에서 부른다. */
+  setPeople(people: DrawnPerson[]): void;
+  setSigns(signs: PlotSign[]): void;
+  showPhrase(id: number, text: string): void;
+  /** 자동 시험용: 지금 보이는 다른 아이들과 떠 있는 말 */
+  seen(): { people: DrawnPerson[]; phraseOf(id: number): string | undefined };
 };
 
 const GRASS = 0x8ccf6b;
@@ -30,7 +42,10 @@ const ROADS = [-48, -32, -16, 0, 16, 32, 48];
 const TREES = 80;
 
 /** 3D를 쓸 수 없는 기기에서는 오류를 던진다. */
-export function createVillage(canvas: HTMLCanvasElement): Village {
+export function createVillage(
+  canvas: HTMLCanvasElement,
+  { plots, crowd }: { plots: PlotGrid[]; crowd: boolean },
+): Village {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY);
@@ -41,13 +56,13 @@ export function createVillage(canvas: HTMLCanvasElement): Village {
   scene.add(sun);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
 
-  const plots = Array.from({ length: MAX_STUDENTS }, (_, i) => sampleHouse(i));
   const solid = makeSolid(plots);
   const blockAt = makeBlockAt(plots);
 
   scene.add(ground(), bridge(), ...trees());
   const houseMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
   plots.forEach((grid, i) => {
+    if (grid.count() === 0) return;
     const { positions, normals, colors, indices } = buildPlotMesh(grid);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -62,11 +77,15 @@ export function createVillage(canvas: HTMLCanvasElement): Village {
 
   const people = new Characters(MAX_STUDENTS);
   const star = backStar();
-  scene.add(people.object, star);
+  const tags = new NameTags();
+  let signs = plotSigns([]);
+  scene.add(people.object, star, tags.object, signs);
 
   const start: Mover = { ...SPAWN, heading: 0 };
   let follow = new FollowCamera(start);
   let time = 0;
+  let me = 0;
+  let others: DrawnPerson[] = [];
   let scale = 1;
 
   const village: Village = {
@@ -77,18 +96,25 @@ export function createVillage(canvas: HTMLCanvasElement): Village {
       const before = village.player;
       const now = stepMover(before, input, dt, solid);
       village.player = now;
-      people.place(0, now, Math.hypot(now.x - before.x, now.z - before.z));
-      for (let i = 1; i < people.size; i++) people.place(i, walker(i, time), WALK_SPEED * 0.6 * dt);
+      if (crowd) {
+        for (let i = 1; i < people.size; i++) people.place(i, walker(i, time), WALK_SPEED * 0.6 * dt);
+      } else {
+        for (let i = 0; i < people.size; i++) people.hide(i);
+        for (const p of others) people.place(p.id, p, p.moved);
+      }
+      people.place(me, now, Math.hypot(now.x - before.x, now.z - before.z));
 
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
       const eye = follow.update(now, dt, blockAt);
       star.visible = !follow.insideHead;
-      if (follow.insideHead) people.hideBody(0);
+      if (follow.insideHead) people.hideBody(me);
       people.commit();
       camera.position.set(eye.x, eye.y, eye.z);
       // 캐릭터보다 조금 앞을 바라본다
       camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4, now.z - Math.cos(now.heading) * 0.5);
+      const clock = performance.now();
+      for (const p of [...others, { id: me, ...now }]) tags.place(p.id, p, camera.position, clock);
     },
 
     restart(player) {
@@ -123,6 +149,38 @@ export function createVillage(canvas: HTMLCanvasElement): Village {
       const gl = renderer.getContext();
       const info = gl.getExtension('WEBGL_debug_renderer_info');
       return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    },
+
+    setMe(id, look) {
+      me = id;
+      people.setLook(id, look);
+      tags.forget(id);
+    },
+
+    setPeople(next) {
+      const known = new Map(others.map((p) => [p.id, p]));
+      for (const p of next) {
+        const old = known.get(p.id);
+        if (old?.look !== p.look) people.setLook(p.id, p.look);
+        tags.setName(p.id, p.name);
+        known.delete(p.id);
+      }
+      for (const id of known.keys()) tags.forget(id);
+      others = next;
+    },
+
+    setSigns(next) {
+      scene.remove(signs);
+      signs = plotSigns(next);
+      scene.add(signs);
+    },
+
+    showPhrase(id, text) {
+      tags.say(id, text, performance.now());
+    },
+
+    seen() {
+      return { people: others, phraseOf: (id) => tags.phraseOf(id) };
     },
   };
   village.resize();
