@@ -1,7 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import { HAIRS, SHIRTS } from '../shared/looks';
-import type { Look } from '../shared/protocol';
-import { SPAWN } from '../shared/village';
+import { parseClientMessage, type ByeReason, type Look, type Person, type ServerMessage } from '../shared/protocol';
+import { Room } from '../shared/room';
+import { makeSolid, SPAWN } from '../shared/village';
 import { LoginLimit } from './loginLimit';
 import { hashPin, samePin } from './pin';
 
@@ -24,9 +25,33 @@ type StudentRow = {
   locked_until: number | null;
 };
 
+/** 연결마다 남겨 두는 기록. 서버가 쉬었다 깨어나도 지워지지 않는다. */
+type Tag = { person: Person | null; since: number };
+
+const HELLO_WITHIN_MS = 5_000;
+const SEND_EVERY_MS = 100;
+const MAX_MESSAGES_PER_SECOND = 30;
+const SILENT_MS = 30_000;
+const SWEEP_EVERY_MS = 5_000;
+
 /** 반 하나. 학생 번호(0~29)가 곧 집터 번호다. */
 export class ClassObject extends DurableObject {
   private readonly sql = this.ctx.storage.sql;
+  private readonly room = new Room(makeSolid([]));
+  private readonly traffic = new WeakMap<WebSocket, { from: number; count: number }>();
+  private readonly greeting = new WeakSet<WebSocket>();
+  private sending = false;
+  private sweptAt = 0;
+
+  constructor(ctx: DurableObjectState, env: unknown) {
+    super(ctx, env as never);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    // 쉬었다 깨어났으면 이어져 있는 사람들로 방을 되살린다
+    for (const ws of ctx.getWebSockets()) {
+      const { person } = tagOf(ws);
+      if (person) this.room.join(person, Date.now());
+    }
+  }
 
   /** 같은 코드의 반이 이미 있으면 false */
   async create({ name, students, openMinutes }: NewClass): Promise<boolean> {
@@ -94,8 +119,138 @@ export class ClassObject extends DurableObject {
 
   /** 마을이 닫히는 시간 */
   async alarm(): Promise<void> {
-    if (this.isOpen()) return;
+    if (this.isOpen()) {
+      await this.ctx.storage.setAlarm(this.openUntil());
+      return;
+    }
     this.sql.exec('DELETE FROM tokens');
+    for (const ws of this.ctx.getWebSockets()) this.dismiss(ws, 'closed');
+  }
+
+  /** 실시간 연결을 연다. 누구인지는 연결 뒤 hello로 밝힌다. */
+  async fetch(): Promise<Response> {
+    if (!this.exists()) return new Response(null, { status: 404 });
+    const { 0: client, 1: ws } = new WebSocketPair();
+    this.ctx.acceptWebSocket(ws);
+    setTag(ws, { person: null, since: Date.now() });
+    setTimeout(() => {
+      if (!tagOf(ws).person) this.dismiss(ws, 'login');
+    }, HELLO_WITHIN_MS);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    if (this.isFlooding(ws)) return;
+    const m = parseClientMessage(raw);
+    if (!m) return;
+    if (m.t === 'hello') return this.greet(ws, m.token);
+
+    const { person } = tagOf(ws);
+    if (!person) return;
+    if (m.t === 'say') {
+      if (this.room.say(person.id, Date.now())) this.broadcast({ t: 'said', id: person.id, phrase: m.phrase });
+    } else if (this.room.move(person.id, m, Date.now()) === 'ok') {
+      this.sendSoon();
+    } else {
+      const { x, z, heading } = this.room.get(person.id) ?? person;
+      send(ws, { t: 'fix', x, z, heading });
+    }
+  }
+
+  webSocketClose(ws: WebSocket): void {
+    this.depart(ws);
+  }
+
+  webSocketError(ws: WebSocket): void {
+    this.depart(ws);
+  }
+
+  private async greet(ws: WebSocket, token: string): Promise<void> {
+    if (this.greeting.has(ws) || tagOf(ws).person) return;
+    this.greeting.add(ws);
+    const hash = await tokenHash(token);
+    if (!this.isOpen()) return this.dismiss(ws, 'closed');
+    const [s] = this.sql
+      .exec<StudentRow>('SELECT students.* FROM students JOIN tokens ON student = id WHERE hash = ?', hash)
+      .toArray();
+    if (!s) return this.dismiss(ws, 'login');
+
+    for (const other of this.ctx.getWebSockets())
+      if (other !== ws && tagOf(other).person?.id === s.id) this.dismiss(other, 'replaced');
+    // 앞선 연결이 떠나며 자리를 저장했으므로 다시 읽는다
+    const at = this.sql
+      .exec<{ x: number; z: number; heading: number }>('SELECT x, z, heading FROM students WHERE id = ?', s.id)
+      .one();
+    const person: Person = { id: s.id, name: s.name, look: { hair: s.hair, shirt: s.shirt }, ...at };
+    this.sweep();
+    this.broadcast({ t: 'joined', person });
+    this.room.join(person, Date.now());
+    setTag(ws, { person, since: Date.now() });
+    const plots = this.sql.exec<{ index: number; name: string }>('SELECT id AS "index", name FROM students ORDER BY id');
+    send(ws, { t: 'welcome', you: person.id, people: this.room.people(), plots: plots.toArray() });
+  }
+
+  /** 연결을 끊는다. 이유를 알리지 않으면 학생 기기가 스스로 다시 접속한다. */
+  private dismiss(ws: WebSocket, reason?: ByeReason): void {
+    if (reason) send(ws, { t: 'bye', reason });
+    this.depart(ws);
+    try {
+      ws.close(1000, reason);
+    } catch {
+      // 이미 끊긴 연결
+    }
+  }
+
+  /** 자리를 저장하고 방에서 내보낸다. 여러 번 불러도 한 번만 한다. */
+  private depart(ws: WebSocket): void {
+    const { person, since } = tagOf(ws);
+    if (!person) return;
+    setTag(ws, { person: null, since });
+    const { x, z, heading } = this.room.get(person.id) ?? person;
+    this.sql.exec('UPDATE students SET x = ?, z = ?, heading = ? WHERE id = ?', x, z, heading, person.id);
+    this.room.leave(person.id);
+    this.broadcast({ t: 'left', id: person.id });
+  }
+
+  /** 움직임을 모았다가 0.1초마다 한 번에 보낸다. */
+  private sendSoon(): void {
+    if (this.sending) return;
+    this.sending = true;
+    setTimeout(() => {
+      this.sending = false;
+      const moves = this.room.takeMoves();
+      if (moves.length) this.broadcast({ t: 'moves', moves });
+      for (const ws of this.ctx.getWebSockets()) {
+        const { person, since } = tagOf(ws);
+        const now = person && this.room.get(person.id);
+        if (now && now !== person) setTag(ws, { person: now, since });
+      }
+    }, SEND_EVERY_MS);
+  }
+
+  private broadcast(m: ServerMessage): void {
+    const text = JSON.stringify(m);
+    for (const ws of this.ctx.getWebSockets()) if (tagOf(ws).person) sendText(ws, text);
+  }
+
+  private isFlooding(ws: WebSocket): boolean {
+    const now = Date.now();
+    this.sweep();
+    let t = this.traffic.get(ws);
+    if (!t || now - t.from >= 1000) this.traffic.set(ws, (t = { from: now, count: 0 }));
+    return ++t.count > MAX_MESSAGES_PER_SECOND;
+  }
+
+  /** 노트북을 덮는 등 말없이 사라진 연결을 치운다. 누군가 움직일 때만 살핀다. */
+  private sweep(): void {
+    const now = Date.now();
+    if (now - this.sweptAt < SWEEP_EVERY_MS) return;
+    this.sweptAt = now;
+    for (const ws of this.ctx.getWebSockets()) {
+      const { person, since } = tagOf(ws);
+      const heard = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? since;
+      if (person && now - heard > SILENT_MS) this.dismiss(ws);
+    }
   }
 
   private exists(): boolean {
@@ -103,11 +258,35 @@ export class ClassObject extends DurableObject {
   }
 
   private isOpen(): boolean {
-    return Date.now() < this.sql.exec<{ t: number }>('SELECT open_until AS t FROM info').one().t;
+    return Date.now() < this.openUntil();
+  }
+
+  private openUntil(): number {
+    return this.sql.exec<{ t: number }>('SELECT open_until AS t FROM info').one().t;
   }
 
   private saveLimit(id: number, { state }: LoginLimit): void {
     this.sql.exec('UPDATE students SET fails = ?, locked_until = ? WHERE id = ?', state.fails, state.lockedUntil, id);
+  }
+}
+
+function tagOf(ws: WebSocket): Tag {
+  return (ws.deserializeAttachment() as Tag | null) ?? { person: null, since: 0 };
+}
+
+function setTag(ws: WebSocket, tag: Tag): void {
+  ws.serializeAttachment(tag);
+}
+
+function send(ws: WebSocket, m: ServerMessage): void {
+  sendText(ws, JSON.stringify(m));
+}
+
+function sendText(ws: WebSocket, text: string): void {
+  try {
+    ws.send(text);
+  } catch {
+    // 막 끊긴 연결. 곧 webSocketClose가 불린다.
   }
 }
 

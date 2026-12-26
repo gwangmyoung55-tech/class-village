@@ -21,7 +21,7 @@ export default {
     if (pathname === '/dev/class' && request.method === 'POST' && env.DEV_TOOLS === '1')
       return createClass(request, env);
 
-    const [, code, action] = /^\/api\/class\/([A-Za-z0-9]{6})(?:\/(enter))?$/.exec(pathname) ?? [];
+    const [, code, action] = /^\/api\/class\/([A-Za-z0-9]{6})(?:\/(enter|live))?$/.exec(pathname) ?? [];
     if (!code) return fail(404, 'none');
     const room = env.CLASSES.get(env.CLASSES.idFromName(code.toUpperCase()));
 
@@ -35,6 +35,7 @@ export default {
       const result = await room.enter({ name: body.name, pin: body.pin, look: body.look });
       return 'error' in result ? fail(ENTER_STATUS[result.error], result.error) : Response.json(result);
     }
+    if (action === 'live' && request.headers.get('Upgrade') === 'websocket') return room.fetch(request);
     return fail(405, 'bad');
   },
 } satisfies ExportedHandler<Env>;

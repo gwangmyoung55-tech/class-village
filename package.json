@@ -8,7 +8,7 @@
     "test": "vitest run",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "server": "wrangler dev --local",
-    "test:server": "node tests/server/enter.mjs"
+    "test:server": "node tests/server/all.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
