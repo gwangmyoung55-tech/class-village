@@ -20,7 +20,7 @@
   "include": [
     "src",
     "tests",
-    "vite.config.ts"
+    "*.config.ts"
   ],
   "exclude": [
     "src/server"

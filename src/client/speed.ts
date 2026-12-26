@@ -4,7 +4,7 @@ import { sampleHouse } from '../shared/sampleHouse';
 import { Keyboard } from './keyboard';
 import { verdict, type SpeedResult, type Verdict } from './speedMeter';
 import { SpeedTest } from './speedTest';
-import './speedTest.css';
+import './panels.css';
 import './style.css';
 import { createVillage, type Village } from './villageScene';
 

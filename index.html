@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
     <title>우리 반 마을</title>
   </head>
   <body>
@@ -15,39 +16,55 @@
       <h1>3D 화면이 멈췄어요</h1>
       <p>다른 창을 닫고 이 페이지를 새로고침해 주세요.</p>
     </main>
-    <main id="reload" class="panel" hidden>
-      <h1>처음 열 때 화면이 가려져 있었어요</h1>
-      <p>여는 데 걸린 시간을 다시 재야 해요. 이 화면을 보면서 새로고침해 주세요.</p>
-      <div class="buttons"><button type="button" id="reload-now" class="main">새로고침</button></div>
+    <main id="code" class="panel" hidden>
+      <h1>우리 반 마을</h1>
+      <form id="code-form" novalidate>
+        <label class="field" for="code-input">반 코드</label>
+        <input id="code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        <p id="code-error" class="error" role="alert"></p>
+        <button class="main">다음</button>
+      </form>
     </main>
-    <main id="menu" class="panel" hidden>
-      <h1>우리 반 마을 속도 시험</h1>
-      <p>약 45초 동안 마을을 자동으로 돌며 속도를 재요.<br />끝날 때까지 다른 창으로 옮기지 말아 주세요.<br />시작하기 전에 창을 가장 크게 하고 충전기를 연결해 주세요.</p>
-      <p id="small" role="alert" hidden><strong>창이 작아요. 창을 가장 크게 하고 화면 확대를 100%로 맞춘 뒤 다시 눌러 주세요.</strong></p>
-      <div class="buttons">
-        <button type="button" id="start" class="main">속도 시험 시작</button>
-        <button type="button" id="walk">자유롭게 걷기</button>
+    <main id="names" class="panel" hidden>
+      <h1 id="class-name"></h1>
+      <p>내 별명을 골라 주세요.</p>
+      <div id="name-list"></div>
+      <button type="button" id="names-back">뒤로</button>
+    </main>
+    <main id="pin" class="panel" hidden>
+      <h1 id="pin-name"></h1>
+      <form id="pin-form" novalidate>
+        <label class="field" for="pin-input">비밀번호</label>
+        <input id="pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" />
+        <p id="pin-error" class="error" role="alert"></p>
+        <p>모습을 바꾸고 싶으면 두 가지 색을 골라 주세요.</p>
+        <fieldset><legend>머리</legend><div id="hair-colors" class="colors"></div></fieldset>
+        <fieldset><legend>옷</legend><div id="shirt-colors" class="colors"></div></fieldset>
+        <div class="buttons">
+          <button class="main">들어가기</button>
+          <button type="button" id="pin-back">뒤로</button>
+        </div>
+      </form>
+    </main>
+    <main id="closed" class="panel" hidden>
+      <h1>지금은 마을이 쉬는 시간이에요</h1>
+      <p>선생님이 마을을 열면 다시 들어올 수 있어요.</p>
+      <button type="button" class="main to-start">처음으로</button>
+    </main>
+    <main id="replaced" class="panel" hidden>
+      <h1>다른 곳에서 접속했어요</h1>
+      <p>같은 별명으로는 한 곳에서만 놀 수 있어요. 내가 아니라면 선생님께 알려 주세요.</p>
+      <button type="button" class="main to-start">처음으로</button>
+    </main>
+    <main id="connecting" class="panel" hidden><h1>마을로 들어가고 있어요</h1></main>
+    <main id="playing" hidden>
+      <div class="top">
+        <div id="count" role="status"></div>
+        <button type="button" id="quit">나가기</button>
       </div>
+      <div id="phrases"></div>
     </main>
-    <div id="measuring" class="bar" role="status" hidden></div>
-    <div id="walking" class="bar" hidden>방향키나 WASD로 걸어요. Esc를 누르면 처음으로 돌아가요.</div>
-    <main id="result" class="panel" hidden>
-      <h1 id="verdict"></h1>
-      <table>
-        <tbody>
-          <tr><th scope="row">첫 화면</th><td id="load"></td></tr>
-          <tr><th scope="row">100% 화면</th><td id="fps-0"></td></tr>
-          <tr><th scope="row">70% 화면</th><td id="fps-1"></td></tr>
-          <tr><th scope="row">화면 크기</th><td id="screen"></td></tr>
-          <tr><th scope="row">기기</th><td id="device"></td></tr>
-        </tbody>
-      </table>
-      <p><strong>이 화면을 사진으로 찍어 보내 주세요.</strong></p>
-      <div class="buttons">
-        <button type="button" id="again" class="main">다시 재기</button>
-        <button type="button" id="walk-after">자유롭게 걷기</button>
-      </div>
-    </main>
-    <script type="module" src="/src/client/main.ts"></script>
+    <div id="retrying" class="bar" role="status" hidden>다시 연결하고 있어요</div>
+    <script type="module" src="/src/client/game.ts"></script>
   </body>
 </html>

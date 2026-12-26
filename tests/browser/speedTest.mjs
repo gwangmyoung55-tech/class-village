@@ -7,9 +7,9 @@ const size = { width: 480, height: 270 };
 const start = (page) => page.getByRole('button', { name: '속도 시험 시작' });
 const result = (page) => page.locator('#result');
 
-await check('dist는 5MB 이하 파일 하나다', () => {
-  assert.deepEqual(readdirSync(root + 'dist'), ['index.html']);
-  assert.ok(statSync(root + 'dist/index.html').size <= 5 * 1024 * 1024);
+await check('속도 시험은 5MB 이하 파일 하나다', () => {
+  assert.deepEqual(readdirSync(root + 'dist/speed'), ['speed.html']);
+  assert.ok(statSync(root + 'dist/speed/speed.html').size <= 5 * 1024 * 1024);
 });
 
 await check('Enter만으로 시작해 결과까지 간다', async () => {

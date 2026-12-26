@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-export const PAGE = new URL('../../dist/index.html', import.meta.url).href;
+export const PAGE = new URL('../../dist/speed/speed.html', import.meta.url).href;
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 
 export const launch = () =>

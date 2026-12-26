@@ -38,11 +38,11 @@ export async function startServer({ devTools = true, port, folder } = {}) {
     child.stderr.on('data', read);
     child.on('exit', () => reject(new Error('서버가 꺼짐\n' + log)));
   });
-  const stop = async () => {
+  const stop = async ({ keep = false } = {}) => {
     const gone = new Promise((r) => child.once('exit', r));
     process.kill(-child.pid, 'SIGTERM');
     await gone;
-    if (own) rmSync(folder, { recursive: true, force: true });
+    if (own && !keep) rmSync(folder, { recursive: true, force: true });
   };
   return { url: `http://127.0.0.1:${port}`, port, folder, stop, log: () => log };
 }

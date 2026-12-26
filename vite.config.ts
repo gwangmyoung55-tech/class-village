@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
-import { viteSingleFile } from 'vite-plugin-singlefile';
 
+/** 게임. 서버가 dist/game을 함께 내보낸다. */
 export default defineConfig({
-  plugins: [viteSingleFile()],
+  build: { outDir: 'dist/game' },
   test: { include: ['tests/*.test.ts'] },
 });

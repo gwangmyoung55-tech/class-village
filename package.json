@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run check && vite build",
+    "build": "npm run check && vite build && vite build -c vite.speed.config.ts",
     "test": "vitest run",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
-    "server": "wrangler dev --local",
-    "test:server": "node tests/server/all.mjs"
+    "server": "vite build && wrangler dev --local",
+    "test:server": "vite build && node tests/server/all.mjs",
+    "test:browser": "npm run build && node tests/browser/all.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
