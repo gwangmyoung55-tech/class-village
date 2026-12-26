@@ -1,0 +1,31 @@
+import { expect, test } from 'vitest';
+import { parseClientMessage, PHRASES } from '../src/shared/protocol';
+
+test('올바른 메시지는 그대로 읽는다', () => {
+  for (const m of [
+    { t: 'hello', token: 'abc' },
+    { t: 'move', x: 1.5, z: -2, heading: 0.3 },
+    { t: 'say', phrase: PHRASES.length - 1 },
+  ])
+    expect(parseClientMessage(JSON.stringify(m))).toEqual(m);
+});
+
+test.each([
+  ['너무 긴 글', JSON.stringify({ t: 'hello', token: 'x'.repeat(257) })],
+  ['깨진 글', '{'],
+  ['빈 값', 'null'],
+  ['글이 아닌 것', new ArrayBuffer(4)],
+  ['위치가 빈 값', '{"t":"move","x":null,"z":0,"heading":0}'],
+  ['끝없이 큰 위치', '{"t":"move","x":1e999,"z":0,"heading":0}'],
+  ['없는 문구', '{"t":"say","phrase":99}'],
+  ['소수 문구', '{"t":"say","phrase":0.5}'],
+  ['음수 문구', '{"t":"say","phrase":-1}'],
+  ['모르는 종류', '{"t":"nope"}'],
+  ['배열', '[]'],
+])('%s은(는) 버린다', (_name, raw) => {
+  expect(parseClientMessage(raw)).toBeNull();
+});
+
+test('약속에 없는 내용은 떼어 낸다', () => {
+  expect(parseClientMessage('{"t":"say","phrase":0,"name":"선생님"}')).toEqual({ t: 'say', phrase: 0 });
+});
