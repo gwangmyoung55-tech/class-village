@@ -5,8 +5,14 @@ import { Room } from '../shared/room';
 import { makeSolid, SPAWN } from '../shared/village';
 import { LoginLimit } from './loginLimit';
 import { hashPin, samePin } from './pin';
+import { QuizStore, type QuizSetup } from './quizStore';
 
-export type NewClass = { name: string; students: { name: string; pin: string }[]; openMinutes: number };
+export type NewClass = {
+  name: string;
+  students: { name: string; pin: string }[];
+  openMinutes: number;
+  quiz?: QuizSetup;
+};
 export type ClassInfo = { name: string; open: boolean; students: string[] };
 /** device는 기기가 스스로 정한 난수. 전에 들어왔던 기기인지 알아보는 데만 쓴다. */
 export type EnterRequest = { name: string; pin: string; look?: Look; device?: string };
@@ -37,6 +43,7 @@ const DEVICES_PER_STUDENT = 5;
 /** 반 하나. 학생 번호(0~29)가 곧 집터 번호다. */
 export class ClassObject extends DurableObject {
   private readonly sql = this.ctx.storage.sql;
+  private readonly quiz = new QuizStore(this.sql);
   private readonly room = new Room(makeSolid([]));
   private readonly traffic = new WeakMap<WebSocket, { from: number; count: number }>();
   private readonly greeting = new WeakSet<WebSocket>();
@@ -46,6 +53,7 @@ export class ClassObject extends DurableObject {
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env as never);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    if (this.exists()) this.quiz.prepare();
     // 쉬었다 깨어났으면 이어져 있는 사람들로 방을 되살린다
     for (const ws of ctx.getWebSockets()) {
       const { person } = tagOf(ws);
@@ -54,7 +62,7 @@ export class ClassObject extends DurableObject {
   }
 
   /** 같은 코드의 반이 이미 있으면 false */
-  async create({ name, students, openMinutes }: NewClass): Promise<boolean> {
+  async create({ name, students, openMinutes, quiz }: NewClass): Promise<boolean> {
     if (this.exists()) return false;
     const rows = await Promise.all(
       students.map(async (s) => {
@@ -86,6 +94,8 @@ export class ClassObject extends DurableObject {
         id, s.name, s.salt, s.pin, id % HAIRS.length, id % SHIRTS.length, SPAWN.x, SPAWN.z,
       ),
     );
+    this.quiz.prepare();
+    if (quiz) this.quiz.configure(quiz);
     await this.ctx.storage.setAlarm(openUntil);
     return true;
   }
@@ -166,7 +176,14 @@ export class ClassObject extends DurableObject {
 
     const { person } = tagOf(ws);
     if (!person) return;
-    if (m.t === 'say') {
+    if (m.t === 'ask') {
+      this.sendProblem(ws, person.id);
+    } else if (m.t === 'answer') {
+      const result = this.quiz.answer(person.id, m, Date.now());
+      if (!result) return this.sendProblem(ws, person.id);
+      send(ws, { t: 'stock', ...this.quiz.stock(person.id) });
+      send(ws, { t: 'result', result });
+    } else if (m.t === 'say') {
       if (this.room.say(person.id, Date.now())) this.broadcast({ t: 'said', id: person.id, phrase: m.phrase });
     } else if (this.room.move(person.id, m, Date.now()) === 'ok') {
       this.sendSoon();
@@ -207,6 +224,11 @@ export class ClassObject extends DurableObject {
     setTag(ws, { person, since: Date.now() });
     const plots = this.sql.exec<{ index: number; name: string }>('SELECT id AS "index", name FROM students ORDER BY id');
     send(ws, { t: 'welcome', you: person.id, people: this.room.people(), plots: plots.toArray() });
+    send(ws, { t: 'stock', ...this.quiz.stock(person.id) });
+  }
+
+  private sendProblem(ws: WebSocket, student: number): void {
+    send(ws, { t: 'problem', problem: this.quiz.ask(student, Date.now()) });
   }
 
   /** 연결을 끊는다. 이유를 알리지 않으면 학생 기기가 스스로 다시 접속한다. */

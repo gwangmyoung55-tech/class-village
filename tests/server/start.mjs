@@ -66,9 +66,9 @@ export async function post(url, body) {
   return { status: r.status, text, json };
 }
 
-export async function makeClass(url, names, openMinutes = 60, name = '시험 반') {
+export async function makeClass(url, names, openMinutes = 60, name = '시험 반', quiz) {
   const students = names.map((n, i) => ({ name: n, pin: pinOf(i) }));
-  const r = await post(`${url}/dev/class`, { name, students, openMinutes });
+  const r = await post(`${url}/dev/class`, { name, students, openMinutes, quiz });
   if (r.status !== 200) throw new Error(`반 만들기 실패 ${r.status} ${r.text}`);
   return r.json.code;
 }

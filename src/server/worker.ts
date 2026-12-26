@@ -3,6 +3,10 @@ import { MAX_STUDENTS } from '../shared/constants';
 import { isLook } from '../shared/looks';
 import type { ClassObject, EnterRequest, NewClass } from './classObject';
 import { samePin } from './pin';
+import { UNITS } from './quiz/basic';
+import { grade } from './quiz/grade';
+import type { Problem } from './quiz/problem';
+import type { QuizSetup } from './quizStore';
 
 export { ClassObject } from './classObject';
 
@@ -17,7 +21,8 @@ type Env = {
 
 // 헷갈리는 글자(0 O 1 I L)는 쓰지 않는다
 const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const MAX_BODY = 4096;
+const MAX_BODY = 65_536;
+const MAX_PROBLEMS = 100;
 const ENTER_STATUS = { none: 404, closed: 403, wrong: 401, locked: 423 };
 
 export default {
@@ -105,7 +110,7 @@ function isEnter(v: unknown): v is EnterRequest {
 }
 
 function isNewClass(v: unknown): v is NewClass {
-  const { name, students, openMinutes } = (v ?? {}) as Partial<NewClass>;
+  const { name, students, openMinutes, quiz } = (v ?? {}) as Partial<NewClass>;
   return (
     isName(name) &&
     typeof openMinutes === 'number' &&
@@ -115,6 +120,31 @@ function isNewClass(v: unknown): v is NewClass {
     students.length >= 1 &&
     students.length <= MAX_STUDENTS &&
     students.every((s) => isName(s?.name) && isPin(s?.pin)) &&
-    new Set(students.map((s) => s.name)).size === students.length
+    new Set(students.map((s) => s.name)).size === students.length &&
+    (quiz === undefined || isQuizSetup(quiz))
+  );
+}
+
+function isQuizSetup(v: unknown): v is QuizSetup {
+  const { source, units = [], problems = [] } = (v ?? {}) as Partial<QuizSetup>;
+  return (
+    (source === 'mix' || source === 'basic' || source === 'teacher') &&
+    Array.isArray(units) && units.every((id) => UNITS.some((u) => u.id === id)) &&
+    Array.isArray(problems) && problems.length <= MAX_PROBLEMS && problems.every(isProblem)
+  );
+}
+
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max;
+
+/** 스스로 적은 정답이 맞다고 채점되는 문제만 받는다. */
+function isProblem(v: unknown): v is Problem {
+  const { text, answer, hint, solution, choices, suffix, reduced } = (v ?? {}) as Partial<Problem>;
+  if (!isText(text, 300) || !isText(answer, 40) || !isText(hint, 300) || !isText(solution, 500)) return false;
+  if (suffix !== undefined && !isText(suffix, 10)) return false;
+  if (reduced !== undefined && typeof reduced !== 'boolean') return false;
+  if (choices === undefined) return grade(v as Problem, answer) === 'right';
+  return (
+    Array.isArray(choices) && choices.length >= 2 && choices.length <= 4 && choices.every((c) => isText(c, 80)) &&
+    new Set(choices).size === choices.length && choices.includes(answer)
   );
 }
