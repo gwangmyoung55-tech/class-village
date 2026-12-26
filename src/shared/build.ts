@@ -16,7 +16,7 @@ export function overlaps(m: { x: number; z: number }, plot: number, cell: Cell):
   return x > -RADIUS && x < 1 + RADIUS && z > -RADIUS && z < 1 + RADIUS;
 }
 
-/** 바라보는 쪽에서 몸에 걸치지 않는 첫 칸. 그 칸이 집터 밖이면 null */
+/** 바라보는 쪽에서 몸에 걸치지 않는 집터 안의 첫 칸. 손이 닿는 데 없으면 null */
 export function targetCell(m: Mover, plot: number): Cell | null {
   const o = plotOrigin(plot);
   for (let d = 0; d <= FAR; d += STEP) {
@@ -24,8 +24,8 @@ export function targetCell(m: Mover, plot: number): Cell | null {
       x: Math.floor(m.x + Math.sin(m.heading) * d - o.x),
       z: Math.floor(m.z - Math.cos(m.heading) * d - o.z),
     };
-    if (overlaps(m, plot, cell)) continue;
-    return cell.x >= 0 && cell.x < PLOT_W && cell.z >= 0 && cell.z < PLOT_D ? cell : null;
+    const inPlot = cell.x >= 0 && cell.x < PLOT_W && cell.z >= 0 && cell.z < PLOT_D;
+    if (inPlot && !overlaps(m, plot, cell)) return cell;
   }
   return null;
 }

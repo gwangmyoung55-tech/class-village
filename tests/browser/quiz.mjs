@@ -159,10 +159,10 @@ await Promise.all([
   }),
 
   check('마을이 닫히거나 다른 아이가 들어오면 앞 아이의 문제가 남지 않는다', async () => {
-    const closing = await play(teacher(sum), { minutes: 12 / 60 });
+    const closing = await play(teacher(sum), { minutes: 20 / 60 });
     await closing.keyboard.press('p');
     await says(closing, '더해 보세요');
-    await closing.getByText('지금은 마을이 쉬는 시간이에요').waitFor({ timeout: 20_000 });
+    await closing.getByText('지금은 마을이 쉬는 시간이에요').waitFor({ timeout: 30_000 });
     assert.equal(await closing.getByRole('dialog').isVisible(), false);
 
     const page = await play(teacher(sum, pick));

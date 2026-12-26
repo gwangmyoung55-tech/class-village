@@ -217,6 +217,6 @@ export class QuizPanel {
 
   /** 창이 떠 있는 동안 뒤쪽 단추는 누를 수도 옮겨 갈 수도 없다. */
   private setBehind(behind: boolean): void {
-    for (const id of ['top', 'phrases']) el(id).inert = behind;
+    for (const id of ['top', 'bottom']) el(id).inert = behind;
   }
 }

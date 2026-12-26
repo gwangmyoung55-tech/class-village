@@ -32,7 +32,7 @@ test('어디서 어느 쪽을 봐도 고른 칸은 내 집터 안이고, 몸에 
         found++;
         expect(cell.x >= 0 && cell.x < PLOT_W && cell.z >= 0 && cell.z < PLOT_D).toBe(true);
         expect(overlaps(m, 8, cell)).toBe(false);
-        expect(Math.hypot(cell.x + 0.5 - x, cell.z + 0.5 - z)).toBeLessThan(2.6);
+        expect(Math.hypot(cell.x + 0.5 - x, cell.z + 0.5 - z)).toBeLessThan(2.8);
       }
   expect(found).toBeGreaterThan(15_000);
 });
@@ -53,4 +53,8 @@ test('뒤로 걸으며 놓으면 한 줄로 이어진다', () => {
     m = stepMover(m, { forward: -1, turn: 0 }, 1 / 60, makeSolid(plots));
   }
   for (let z = 1; z <= 9; z++) expect(plots[3].get(5, 0, z), String(z)).toBe(Block.Stone);
+});
+
+test('집터 앞에서 비스듬히 봐도 가까운 칸을 고른다', () => {
+  expect(targetCell({ ...plotFront(4), heading: 0.95 }, 4)).toEqual({ x: 4, z: 11 });
 });

@@ -32,7 +32,7 @@ export function plotSigns(signs: PlotSign[]): THREE.Group {
     const x = origin.x + PLOT_W / 2;
     const z = origin.z + PLOT_D + 0.4;
     posts.push(
-      new THREE.BoxGeometry(0.14, 1.1, 0.14).translate(x, 0.55, z),
+      new THREE.BoxGeometry(0.14, 0.85, 0.14).translate(x, 0.425, z),
       new THREE.BoxGeometry(2.6, 0.6, 0.1).translate(x, 1.1, z),
     );
     const board = new THREE.PlaneGeometry(2.4, 0.4).translate(x, 1.1, z + 0.06);

@@ -1,10 +1,12 @@
 import type { MoveInput, Mover } from '../shared/movement';
 import { PlotGrid } from '../shared/plotGrid';
 import { PHRASES, type ByeReason, type ServerMessage } from '../shared/protocol';
+import { Builder } from './builder';
 import { Connection } from './connection';
 import './game.css';
 import { Keyboard } from './keyboard';
 import { Login, type Session } from './login';
+import { makeNotice } from './notice';
 import './panels.css';
 import { phraseBar } from './phraseBar';
 import { QuizPanel } from './quizPanel';
@@ -56,7 +58,26 @@ function start(): void {
   let troubleTimer: ReturnType<typeof setTimeout> | undefined;
 
   const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online);
+  const isPlaying = () => screen === 'playing' && online && !quiz.isOpen;
+  const builder = new Builder(
+    village,
+    (m) => {
+      // 서버가 지금 자리를 알고 셈하게 한다
+      sendPosition();
+      connection?.send(m);
+    },
+    makeNotice(el('notice')),
+    isPlaying,
+  );
   const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen);
+
+  function sendPosition(): void {
+    const p = village.player;
+    if (p.x === sent.x && p.z === sent.z && p.heading === sent.heading) return;
+    connection?.send({ t: 'move', x: p.x, z: p.z, heading: p.heading });
+    sent = p;
+    sentAt = performance.now();
+  }
 
   const login = new Login(show, (session) => {
     sessionStorage.setItem(SAVED, JSON.stringify(session));
@@ -87,6 +108,7 @@ function start(): void {
     connection?.close();
     online = false;
     quiz.reset();
+    builder.reset();
     el('retrying').hidden = true;
     const saved = sessionStorage.getItem(SAVED);
     sessionStorage.removeItem(SAVED);
@@ -106,6 +128,7 @@ function start(): void {
         const me = m.people.find((p) => p.id === m.you)!;
         village.setMe(me.id, me.look);
         village.setSigns(m.plots);
+        builder.welcome(me.id, m.houses);
         village.restart(me);
         sent = village.player;
         remote.reset(m.people.filter((p) => p !== me), now);
@@ -125,8 +148,9 @@ function start(): void {
         sent = village.player = { x: m.x, z: m.z, heading: m.heading };
         break;
       case 'stock':
-        el('stock').textContent = `블록 ${m.blocks} · 미끼 ${m.bait}`;
-        break;
+      case 'built':
+      case 'refused':
+        return builder.receive(m);
       case 'problem':
       case 'result':
         return quiz.receive(m);
@@ -139,6 +163,7 @@ function start(): void {
     el('retrying').hidden = true;
     online = false;
     quiz.reset();
+    builder.reset();
     sessionStorage.removeItem(SAVED);
     remote.reset([], 0);
     if (lost) return;
@@ -146,7 +171,7 @@ function start(): void {
     else show(reason);
   }
 
-  phraseBar(el('phrases'), () => screen === 'playing' && online && !quiz.isOpen, (phrase) => connection?.send({ t: 'say', phrase }));
+  phraseBar(el('phrases'), isPlaying, (phrase) => connection?.send({ t: 'say', phrase }));
   el('quit').onclick = quit;
   el('give-up').onclick = quit;
   for (const b of document.querySelectorAll<HTMLElement>('.to-start')) b.onclick = () => login.start();
@@ -161,19 +186,15 @@ function start(): void {
     if (lost) return;
     const dt = Math.max(0, now - last) / 1000;
     last = now;
-    const playing = screen === 'playing' && online && !quiz.isOpen;
+    const playing = isPlaying();
     const others = remote.at(performance.now());
     village.setPeople(others);
     village.update(dt, playing ? keyboard.read() : STILL);
+    builder.update(now);
     village.render();
     el('count').textContent = `지금 ${others.length + 1}명`;
 
-    const p = village.player;
-    if (playing && now - sentAt >= SEND_EVERY_MS && (p.x !== sent.x || p.z !== sent.z || p.heading !== sent.heading)) {
-      connection!.send({ t: 'move', x: p.x, z: p.z, heading: p.heading });
-      sent = p;
-      sentAt = now;
-    }
+    if (playing && now - sentAt >= SEND_EVERY_MS) sendPosition();
     requestAnimationFrame(loop);
   });
 

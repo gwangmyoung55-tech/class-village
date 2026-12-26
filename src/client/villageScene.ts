@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MAX_STUDENTS, PLOT_D, PLOT_W, WALK_SPEED } from '../shared/constants';
+import { MAX_STUDENTS, PLOT_D, PLOT_H, PLOT_W, WALK_SPEED } from '../shared/constants';
 import { stepMover, type Mover, type MoveInput } from '../shared/movement';
 import { Block, type PlotGrid } from '../shared/plotGrid';
 import type { Look, PlotSign } from '../shared/protocol';
@@ -51,6 +51,8 @@ const ROADS = [-48, -32, -16, 0, 16, 32, 48];
 const TREES = 80;
 /** 여럿이 한꺼번에 지어도 버벅거리지 않도록 한 프레임에 다시 그리는 집 수 */
 const REBUILDS_PER_FRAME = 2;
+/** 지을 때는 놓일 자리가 캐릭터에 가리지 않게 카메라를 조금 올린다 */
+const BUILD_VIEW = 2.5;
 
 /** 3D를 쓸 수 없는 기기에서는 오류를 던진다. */
 export function createVillage(
@@ -102,6 +104,12 @@ export function createVillage(
   const marker = targetMarker();
   scene.add(people.object, star, tags.object, signs, marker.object);
 
+  /** 머리 위에 지붕이 있으면 카메라를 올려도 천장에 붙을 뿐이다 */
+  const underRoof = ({ x, z }: Mover) => {
+    for (let y = 2; y < PLOT_H; y++) if (blockAt(x, y, z)) return true;
+    return false;
+  };
+
   const start: Mover = { ...SPAWN, heading: 0 };
   let follow = new FollowCamera(start);
   let time = 0;
@@ -128,13 +136,14 @@ export function createVillage(
 
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
-      const eye = follow.update(now, dt, blockAt, target ? Math.max(0, target.y - 1) : 0);
+      const lift = target && !underRoof(now) ? target.y + BUILD_VIEW : 0;
+      const eye = follow.update(now, dt, blockAt, lift);
       star.visible = !follow.insideHead;
       if (follow.insideHead) people.hideBody(me);
       people.commit();
       camera.position.set(eye.x, eye.y, eye.z);
       // 캐릭터보다 조금 앞을 바라본다
-      camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4 + follow.lift * 0.75, now.z - Math.cos(now.heading) * 0.5);
+      camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4 + Math.max(0, follow.lift - BUILD_VIEW) * 0.75, now.z - Math.cos(now.heading) * 0.5);
       if (target) marker.pulse(time);
       const clock = performance.now();
       for (const p of [...others, { id: me, ...now }]) tags.place(p.id, p, camera.position, clock);
@@ -258,10 +267,10 @@ function targetMarker() {
       floor.position.y = 0.02 - (y + 0.5);
       fill.material.color.setHex(color ?? 0xffffff);
       edges.material.color.setHex(color === null ? 0xd0342c : 0x27314a);
-      strength = color === null ? 0.12 : 0.4;
+      strength = color === null ? 0.15 : 0.6;
     },
     pulse(time: number) {
-      fill.material.opacity = strength + 0.15 * Math.sin(time * 6);
+      fill.material.opacity = strength + 0.12 * Math.sin(time * 6);
     },
   };
 }
