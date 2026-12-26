@@ -1,8 +1,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { HAIRS, SHIRTS } from '../shared/looks';
-import { parseClientMessage, type ByeReason, type Look, type Person, type ServerMessage } from '../shared/protocol';
+import { overlaps, REACH } from '../shared/build';
+import { blocked } from '../shared/movement';
+import { Block } from '../shared/plotGrid';
+import {
+  parseClientMessage, type BuiltCell, type ByeReason, type ClientMessage, type Look, type Person, type Refusal,
+  type ServerMessage,
+} from '../shared/protocol';
 import { Room } from '../shared/room';
-import { makeSolid, SPAWN } from '../shared/village';
+import { makeSolid, plotFront, plotOrigin, SPAWN } from '../shared/village';
+import { HouseStore } from './houseStore';
 import { LoginLimit } from './loginLimit';
 import { hashPin, samePin } from './pin';
 import { QuizStore, type QuizSetup } from './quizStore';
@@ -35,7 +42,8 @@ type Tag = { person: Person | null; since: number };
 
 const HELLO_WITHIN_MS = 5_000;
 const SEND_EVERY_MS = 100;
-const MAX_MESSAGES_PER_SECOND = 30;
+/** 인터넷이 잠깐 멈췄다 한꺼번에 도착하는 것까지 봐준다 */
+const MAX_MESSAGES_PER_SECOND = 60;
 const SILENT_MS = 30_000;
 const SWEEP_EVERY_MS = 5_000;
 const DEVICES_PER_STUDENT = 5;
@@ -44,7 +52,11 @@ const DEVICES_PER_STUDENT = 5;
 export class ClassObject extends DurableObject {
   private readonly sql = this.ctx.storage.sql;
   private readonly quiz = new QuizStore(this.sql);
-  private readonly room = new Room(makeSolid([]));
+  private readonly houses = new HouseStore(this.sql);
+  private readonly solid = makeSolid(this.houses.plots);
+  private readonly room = new Room(this.solid);
+  /** 아직 알리지 않은 바뀐 칸 */
+  private built: BuiltCell[] = [];
   private readonly traffic = new WeakMap<WebSocket, { from: number; count: number }>();
   private readonly greeting = new WeakSet<WebSocket>();
   private sending = false;
@@ -53,7 +65,10 @@ export class ClassObject extends DurableObject {
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env as never);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    if (this.exists()) this.quiz.prepare();
+    if (this.exists()) {
+      this.quiz.prepare();
+      this.houses.prepare();
+    }
     // 쉬었다 깨어났으면 이어져 있는 사람들로 방을 되살린다
     for (const ws of ctx.getWebSockets()) {
       const { person } = tagOf(ws);
@@ -95,6 +110,7 @@ export class ClassObject extends DurableObject {
       ),
     );
     this.quiz.prepare();
+    this.houses.prepare();
     if (quiz) this.quiz.configure(quiz);
     await this.ctx.storage.setAlarm(openUntil);
     return true;
@@ -169,14 +185,21 @@ export class ClassObject extends DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (this.isFlooding(ws)) return;
+    const flooding = this.isFlooding(ws);
     const m = parseClientMessage(raw);
-    if (!m) return;
+    if (!m || (flooding && m.t !== 'build')) return;
     if (m.t === 'hello') return this.greet(ws, m.token);
 
     const { person } = tagOf(ws);
     if (!person) return;
-    if (m.t === 'ask') {
+    if (m.t === 'build') {
+      this.build(ws, person.id, m, flooding);
+    } else if (m.t === 'home') {
+      const home = plotFront(person.id);
+      this.room.put(person.id, home);
+      send(ws, { t: 'fix', ...home });
+      this.sendSoon();
+    } else if (m.t === 'ask') {
       this.sendProblem(ws, person.id);
     } else if (m.t === 'answer') {
       const result = this.quiz.answer(person.id, m, Date.now());
@@ -214,17 +237,44 @@ export class ClassObject extends DurableObject {
     for (const other of this.ctx.getWebSockets())
       if (other !== ws && tagOf(other).person?.id === s.id) this.dismiss(other, 'replaced');
     // 앞선 연결이 떠나며 자리를 저장했으므로 다시 읽는다
-    const at = this.sql
+    const saved = this.sql
       .exec<{ x: number; z: number; heading: number }>('SELECT x, z, heading FROM students WHERE id = ?', s.id)
       .one();
+    // 떠나 있는 동안 그 자리에 벽이 생겼으면 집터 앞에서 시작한다
+    const at = blocked(saved.x, saved.z, this.solid) ? plotFront(s.id) : saved;
     const person: Person = { id: s.id, name: s.name, look: { hair: s.hair, shirt: s.shirt }, ...at };
     this.sweep();
     this.broadcast({ t: 'joined', person });
     this.room.join(person, Date.now());
     setTag(ws, { person, since: Date.now() });
     const plots = this.sql.exec<{ index: number; name: string }>('SELECT id AS "index", name FROM students ORDER BY id');
-    send(ws, { t: 'welcome', you: person.id, people: this.room.people(), plots: plots.toArray() });
+    send(ws, {
+      t: 'welcome', you: person.id, people: this.room.people(), plots: plots.toArray(), houses: this.houses.encoded(),
+    });
     send(ws, { t: 'stock', ...this.quiz.stock(person.id) });
+  }
+
+  private build(ws: WebSocket, id: number, m: Extract<ClientMessage, { t: 'build' }>, flooding: boolean): void {
+    const { n, x, y, z, block } = m;
+    const refusal = flooding ? 'other' : this.tryBuild(id, m);
+    if (refusal) {
+      send(ws, { t: 'refused', x, y, z, block: this.houses.plots[id].get(x, y, z), reason: refusal });
+    } else {
+      this.built.push([id, x, y, z, block]);
+      this.sendSoon();
+    }
+    send(ws, { t: 'stock', ...this.quiz.stock(id), n });
+  }
+
+  private tryBuild(id: number, { x, y, z, block }: { x: number; y: number; z: number; block: Block }): Refusal | null {
+    const me = this.room.get(id);
+    const o = plotOrigin(id);
+    if (!me || Math.hypot(o.x + x + 0.5 - me.x, o.z + z + 0.5 - me.z) > REACH) return 'other';
+    // 내 위치는 서버에 조금 늦게 오므로 나는 살피지 않는다. 기기가 몸에 걸치지 않는 칸을 고른다.
+    const inTheWay = block !== Block.Empty && block !== Block.Door && y <= 1;
+    if (inTheWay && this.room.people().some((p) => p.id !== id && overlaps(p, id, { x, z }))) return 'person';
+    const done = this.houses.build(id, x, y, z, block);
+    return done === 'ok' ? null : done;
   }
 
   private sendProblem(ws: WebSocket, student: number): void {
@@ -259,6 +309,8 @@ export class ClassObject extends DurableObject {
     this.sending = true;
     setTimeout(() => {
       this.sending = false;
+      if (this.built.length) this.broadcast({ t: 'built', cells: this.built });
+      this.built = [];
       const moves = this.room.takeMoves();
       if (moves.length) this.broadcast({ t: 'moves', moves });
       for (const ws of this.ctx.getWebSockets()) {
