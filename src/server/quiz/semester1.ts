@@ -111,7 +111,7 @@ export const semester1: Record<string, Maker> = {
   },
   'factor.not': (d) => {
     const n = d.pick([12, 18, 20, 24, 30, 36, 40, 42, 48]);
-    const small = Array.from({ length: 12 }, (_, i) => i + 2);
+    const small = Array.from({ length: 12 }, (_, i) => i + 2).filter((k) => k < n);
     const yes = d.shuffle(small.filter((k) => n % k === 0)).slice(0, 3);
     const no = d.pick(small.filter((k) => n % k !== 0));
     return {

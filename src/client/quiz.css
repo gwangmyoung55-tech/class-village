@@ -1,7 +1,8 @@
 #quiz {
   width: min(640px, calc(100vw - 32px));
 }
-#quiz:focus {
+#quiz:focus,
+#quiz-choices:focus {
   outline: none;
 }
 #quiz h1 {

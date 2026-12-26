@@ -7,6 +7,9 @@ import './quiz.css';
 type Answer = Extract<ClientMessage, { t: 'answer' }>;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+/** 급하게 누른 Enter에 결과가 사라지지 않도록 다음 단추를 잠깐 막는다 */
+const READ_RIGHT_MS = 800;
+const READ_SOLUTION_MS = 2000;
 const FORM_HELP = '숫자로 써 주세요. 분수는 3/4, 대분수는 1 3/4처럼 써요.';
 
 /** 마을 위에 뜨는 문제 창. 채점은 서버가 하고 여기서는 묻고 보여 주기만 한다. */
@@ -21,6 +24,7 @@ export class QuizPanel {
   private done = false;
   /** 이 시각이 지나야 답할 수 있다 */
   private readyAt = 0;
+  private nextAt = 0;
   private timer?: ReturnType<typeof setInterval>;
 
   /** canOpen은 마을에서 놀고 있는 동안에만 true */
@@ -33,7 +37,9 @@ export class QuizPanel {
       this.answer(this.input.value);
     };
     el('quiz-choices').onkeydown = moveBetweenButtons;
-    el('quiz-next').onclick = () => this.ask();
+    el('quiz-next').onclick = () => {
+      if (performance.now() >= this.nextAt) this.ask();
+    };
     el('quiz-close').onclick = () => this.close();
     el('quiz-open').onclick = () => this.open();
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -145,13 +151,13 @@ export class QuizPanel {
     switch (result.kind) {
       case 'right':
         this.say(`정답이에요! 블록 ${REWARD_BLOCKS}개와 미끼 ${REWARD_BAIT}개를 받았어요.`, 'good');
-        return this.finish('다음 문제');
+        return this.finish('다음 문제', READ_RIGHT_MS);
       case 'solution':
-        this.say('이번에는 풀이를 함께 봐요. 비슷한 문제로 다시 도전할 수 있어요.');
+        this.say('이번에는 풀이를 함께 봐요. 새 문제로 다시 도전할 수 있어요.');
         writeMath(el('quiz-answer'), result.answer);
         writeMath(el('quiz-steps'), result.solution);
         el('quiz-solution').hidden = false;
-        return this.finish('비슷한 문제 풀기');
+        return this.finish('다시 도전하기', READ_SOLUTION_MS);
       case 'wrong':
         this.view = { ...this.view!, attempt: result.attempt + 1, hint: result.hint };
         this.say('아쉬워요. 힌트를 보고 다시 해 보세요.');
@@ -166,8 +172,9 @@ export class QuizPanel {
     if (!this.view!.choices) this.input.select();
   }
 
-  private finish(next: string): void {
+  private finish(next: string, readMs: number): void {
     this.done = true;
+    this.nextAt = performance.now() + readMs;
     el('quiz-form').hidden = true;
     el('quiz-choices').replaceChildren();
     this.showHint();
@@ -200,10 +207,12 @@ export class QuizPanel {
     el('quiz-wait').textContent = waiting ? `${seconds}초 뒤에 답할 수 있어요.` : '';
     for (const b of this.panel.querySelectorAll('#quiz-submit, #quiz-choices button'))
       b.setAttribute('aria-disabled', String(waiting));
+    el('quiz-next').setAttribute('aria-disabled', String(performance.now() < this.nextAt));
   }
 
   private focus(): void {
-    (this.view?.choices ? el('quiz-choices').querySelector('button') : this.input)?.focus();
+    // 보기 하나를 미리 골라 두면 남은 Enter로 답이 나갈 수 있어 묶음에만 둔다
+    (this.view?.choices ? el('quiz-choices') : this.input).focus();
   }
 
   /** 창이 떠 있는 동안 뒤쪽 단추는 누를 수도 옮겨 갈 수도 없다. */

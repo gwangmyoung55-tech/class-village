@@ -23,7 +23,8 @@ await check('열쇠가 맞을 때만 반을 만든다', async () => {
 
 await check('반 코드를 마구 찍으면 막는다', async () => {
   const count = {};
-  for (let i = 0; i < 14; i++) {
+  // 1분마다 새로 세므로, 도중에 1분이 바뀌더라도 막힐 때까지 보낸다
+  for (let i = 0; i < 26 && !(count[429] >= 50); i++) {
     const all = await Promise.all(Array.from({ length: 50 }, () => fetch(`${server.url}/api/class/ZZZZZZ`)));
     for (const r of all) count[r.status] = (count[r.status] ?? 0) + 1;
   }

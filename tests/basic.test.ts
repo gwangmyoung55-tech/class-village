@@ -74,6 +74,7 @@ describe.each(KEYS)('%s', (key) => {
     for (const p of all) {
       const show = JSON.stringify(p);
       expect(show).not.toMatch(/NaN|undefined|null|Infinity|\d{8}/);
+      expect(p.text + p.hint + p.solution + p.answer, show).not.toMatch(/\d\.(?!\d)/);
       expect(p.text.length, show).toBeLessThan(200);
       expect(p.hint.length, show).toBeGreaterThan(8);
       expect(p.solution.replace(/[{}]/g, ''), show).toContain(p.answer.replace(/[{}]/g, ''));
@@ -120,6 +121,7 @@ test('하나씩 세어도 답이 같다', () => {
   }
   for (const p of many('factor.not')) {
     const [n] = nums(p);
+    for (const c of p.choices!) expect(Number(c)).toBeLessThan(n);
     expect(p.choices!.filter((c) => n % Number(c) !== 0)).toEqual([p.answer]);
   }
   for (const p of many('range.count')) {
@@ -137,6 +139,7 @@ test('하나씩 세어도 답이 같다', () => {
   }
   for (const p of many('average.mean')) {
     const n = nums(p);
+    expect(new Set(n).size, p.text).toBeGreaterThan(1);
     expect(n.reduce((a, b) => a + b) / n.length).toBe(Number(p.answer));
   }
   for (const p of many('fraction.compare')) {

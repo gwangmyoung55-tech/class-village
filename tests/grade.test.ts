@@ -6,13 +6,17 @@ const p = (answer: string, more: Partial<Problem> = {}): Problem => ({ text: '',
 
 test.each([
   ['0.5', '0.50'], ['0.5', '.5'], ['1200', ' 1,200 '], ['7', '７'], ['3/4', '6/8'], ['3/4', '0.75'], ['3/4', '３／４'],
-  ['1 3/4', '7/4'], ['1 3/4', '1  3/4'], ['1 3/4', '1과 3/4'], ['1 3/4', '1과3/4'], ['2', '4/2'], ['3/4', '3 / 4'],
+  ['1 3/4', '7/4'], ['1 3/4', '1  3/4'], ['1 3/4', '1과 3/4'], ['1 3/4', '1과3/4'], ['2', '4/2'], ['3/4', '3 / 4'], ['1 1/2', '1½'], ['1/2', '½'], ['2 3/4', '2와 3/4'], ['3/4', '4분의 3'], ['1 3/4', '1과 4분의 3'],
 ])('%s의 답으로 "%s"은 맞다', (answer, text) => expect(grade(p(answer), text)).toBe('right'));
 
 test('단위를 붙여 써도 맞다', () => {
   expect(grade(p('12', { suffix: 'cm' }), '12 cm')).toBe('right');
   expect(grade(p('12', { suffix: 'cm²' }), '12cm2')).toBe('right');
   expect(grade(p('5', { suffix: '개' }), '5개')).toBe('right');
+  expect(grade(p('60', { suffix: '°' }), '60도')).toBe('right');
+  expect(grade(p('24', { suffix: 'cm' }), '24CM')).toBe('right');
+  expect(grade(p('1 3/4', { suffix: 'L' }), '1 3/4 l')).toBe('right');
+  expect(grade(p('24', { suffix: '분' }), '24분 뒤')).toBe('right');
 });
 
 test.each(['', '   ', 'abc', '3/0', '1 3/0', '1/2/3', '1 2', '-', '.', '1..2', '12 kg'])('"%s"은 읽을 수 없다', (text) =>
@@ -28,7 +32,7 @@ test('기약분수로 써야 하는 문제', () => {
   const q = p('3/4', { reduced: true });
   expect(grade(q, '3/4')).toBe('right');
   expect(grade(q, '6/8')).toBe('reduce');
-  expect(grade(q, '0.75')).toBe('reduce');
+  expect(grade(q, '0.75')).toBe('form');
   expect(grade(q, '4/6')).toBe('wrong');
   expect(grade(p('1 1/2', { reduced: true }), '3/2')).toBe('right');
 });

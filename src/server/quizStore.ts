@@ -24,7 +24,7 @@ export class QuizStore {
         student INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
         wrongs INTEGER NOT NULL, solved INTEGER NOT NULL, at INTEGER NOT NULL
       );
-      CREATE INDEX finished_student ON finished (student);
+      CREATE INDEX finished_problem ON finished (student, kind, key, solved, at);
       CREATE TABLE problems (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE quiz_setup (source TEXT NOT NULL, units TEXT NOT NULL);
       INSERT INTO quiz_setup VALUES ('mix', '[]');

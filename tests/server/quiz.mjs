@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { join as path } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { connect, join, login, sleep } from './client.mjs';
 import { check, makeClass, post, startServer } from './start.mjs';
 
@@ -132,6 +135,27 @@ await check('서버를 껐다 켜도 재료와 풀던 문제가 그대로다', a
   const b = await connect(server.url, code, token);
   assert.deepEqual(await stock(b), { blocks: 40, bait: 2 });
   assert.deepEqual(await ask(b), second);
+});
+
+await check('재료 표가 생기기 전에 만든 반도 처음 재료를 가지고 열린다', async () => {
+  const code = await make();
+  const token = await login(server.url, code, '하람', 0);
+  const { port, folder, stop } = server;
+  await stop({ keep: true });
+  let old = 0;
+  for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite'))) {
+    const db = new DatabaseSync(path(folder, file));
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'stock'").get()) {
+      for (const t of ['stock', 'quiz', 'finished', 'problems', 'quiz_setup']) db.exec(`DROP TABLE ${t}`);
+      old++;
+    }
+    db.close();
+  }
+  assert.ok(old > 0);
+  server = await startServer({ port, folder });
+  const a = await connect(server.url, code, token);
+  assert.deepEqual(await stock(a), { blocks: 20, bait: 1 });
+  assert.equal((await ask(a)).id, 1);
 });
 
 await server.stop();

@@ -5,5 +5,6 @@ export function moveBetweenButtons(e: KeyboardEvent): void {
   e.preventDefault();
   const buttons = [...(e.currentTarget as HTMLElement).querySelectorAll('button')];
   const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  buttons[(at + step + buttons.length) % buttons.length].focus();
+  const next = at < 0 && step < 0 ? buttons.length - 1 : at + step;
+  buttons[(next + buttons.length) % buttons.length].focus();
 }

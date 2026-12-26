@@ -4,6 +4,7 @@ import { proper } from './semester1';
 
 /** 정수 n을 소수점 아래 places자리 소수로 적는다. 끝의 0은 쓰지 않는다. */
 function decimal(n: number, places: number): string {
+  if (places === 0) return String(n);
   const digits = String(n).padStart(places + 1, '0');
   const point = digits.length - places;
   return `${digits.slice(0, point)}.${digits.slice(point)}`.replace(/\.?0+$/, '');
@@ -41,7 +42,7 @@ export const semester2: Record<string, Maker> = {
     const f = { 올림: Math.ceil, 버림: Math.floor, 반올림: Math.round }[how]!;
     const answer = f(n / unit) * unit;
     const rule = {
-      올림: `${place}의 자리보다 아래에 0이 아닌 수가 있으면 ${place}의 자리를 1 크게 해요.`,
+      올림: `${place}의 자리보다 아래에 0이 아닌 수가 있으면 ${place}의 자리를 1 크게 하고, 그 아래는 모두 0으로 써요.`,
       버림: `${place}의 자리보다 아래에 있는 수를 모두 0으로 바꾸어요.`,
       반올림: `${place}의 자리 바로 아래 숫자가 0~4이면 버리고, 5~9이면 올려요.`,
     }[how]!;
@@ -109,11 +110,11 @@ export const semester2: Record<string, Maker> = {
   'congruent.angle': (d) => {
     const [a, b] = [d.int(6, 16) * 5, d.int(6, 16) * 5];
     return {
-      text: `서로 합동인 두 삼각형 ㄱㄴㄷ, ㄹㅁㅂ이 있어요. 점 ㄱ, ㄴ, ㄷ의 대응점은 차례로 점 ㄹ, ㅁ, ㅂ이에요. 각 ㄱ이 ${a}°, 각 ㄴ이 ${b}°일 때 각 ㅂ은 몇 도일까요?`,
+      text: `서로 합동인 두 삼각형 ㄱㄴㄷ, ㄹㅁㅂ이 있어요. 점 ㄱ, ㄴ, ㄷ의 대응점은 차례로 점 ㄹ, ㅁ, ㅂ이에요. 각 ㄴㄱㄷ이 ${a}°, 각 ㄱㄴㄷ이 ${b}°일 때 각 ㄹㅂㅁ은 몇 도일까요?`,
       answer: String(180 - a - b),
       suffix: '°',
-      hint: '각 ㅂ의 크기는 대응각인 각 ㄷ과 같아요. 삼각형의 세 각의 합은 180°예요.',
-      solution: `(각 ㅂ) = (각 ㄷ)\n180 - ${a} - ${b} = ${180 - a - b}`,
+      hint: '각 ㄹㅂㅁ의 크기는 대응각인 각 ㄱㄷㄴ과 같아요. 삼각형의 세 각의 합은 180°예요.',
+      solution: `(각 ㄹㅂㅁ) = (각 ㄱㄷㄴ)\n180 - ${a} - ${b} = ${180 - a - b}`,
     };
   },
   'congruent.side': (d) => {
@@ -240,6 +241,8 @@ export const semester2: Record<string, Maker> = {
     }
     numbers[0] -= 2;
     numbers[1] += 2;
+    // 옮긴 것이 서로 지워져 수가 모두 같아졌으면 다시 뽑는다
+    if (new Set(numbers).size === 1) return semester2['average.mean'](d);
     const sum = mean * count;
     return {
       text: `다음 수들의 평균을 구해 보세요.\n${numbers.join(', ')}`,

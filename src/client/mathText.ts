@@ -9,7 +9,7 @@ export function writeMath(into: HTMLElement, text: string): void {
       const all = document.createElement('span');
       all.className = 'math';
       all.setAttribute('role', 'img');
-      all.setAttribute('aria-label', `${whole && `${whole}과 `}${bottom}분의 ${top}`);
+      all.setAttribute('aria-label', `${whole && `${whole}${/[2459]$/.test(whole) ? '와' : '과'} `}${bottom}분의 ${top}`);
       const fraction = document.createElement('span');
       fraction.className = 'fraction';
       for (const n of [top, bottom]) fraction.appendChild(document.createElement('span')).textContent = n;

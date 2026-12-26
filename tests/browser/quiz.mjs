@@ -37,6 +37,11 @@ const type = async (page, text) => {
   await page.keyboard.type(text);
   await page.keyboard.press('Enter');
 };
+// 다음으로 넘어가는 단추가 눌리게 된 뒤에 Enter
+const next = async (page) => {
+  await page.locator('#quiz-next:not([aria-disabled=true])').waitFor();
+  await page.keyboard.press('Enter');
+};
 const ready = (page) => page.getByText('초 뒤에 답할 수 있어요').waitFor({ state: 'hidden' });
 const at = (page) => page.evaluate(() => ({ ...window.__village.player }));
 const count = (list, text) => list.filter((m) => m.includes(text)).length;
@@ -51,7 +56,7 @@ await Promise.all([
     await type(page, '6/8');
     await says(page, '정답이에요! 블록 20개와 미끼 1개를 받았어요');
     await page.getByText('블록 40 · 미끼 2').waitFor();
-    await page.keyboard.press('Enter'); // 다음 문제
+    await next(page);
     await says(page, '더해 보세요');
     assert.equal(await page.getByLabel('답', { exact: true }).inputValue(), '');
     await page.keyboard.press('Escape');
@@ -88,9 +93,14 @@ await Promise.all([
     await page.getByLabel('답', { exact: true }).fill('');
     await type(page, '1');
     await says(page, '비밀풀이');
-    await page.screenshot({ path: root + 'test-results/quiz-solution.png' });
-    await page.getByRole('button', { name: '비슷한 문제 풀기' }).waitFor();
+    // 급하게 한 번 더 눌러도 풀이가 사라지지 않는다
+    await page.waitForTimeout(400);
     await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    assert.ok(await page.getByText('비밀풀이').isVisible(), '풀이를 읽기도 전에 넘어감');
+    await page.screenshot({ path: root + 'test-results/quiz-solution.png' });
+    await page.getByRole('button', { name: '다시 도전하기' }).waitFor();
+    await next(page);
     await says(page, '더해 보세요');
     await ready(page);
     await type(page, '3/4');
@@ -107,14 +117,15 @@ await Promise.all([
     await says(page, '가장 큰 수는?');
     const stopped = await at(page);
     await page.keyboard.up('ArrowUp');
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter'); // 고르기 전에는 답이 나가지 않는다
+    assert.equal(count(page.sent, '"answer"'), 0);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowLeft');
     await page.screenshot({ path: root + 'test-results/quiz-choice.png' });
     await page.keyboard.press('Enter');
     await says(page, '정답이에요!');
-    await page.keyboard.press('Enter');
-    await says(page, '가장 큰 수는?');
+    await next(page);
+    await page.getByRole('dialog').getByRole('button', { name: /9/ }).waitFor();
     await page.keyboard.press('2');
     await says(page, '정답이에요!');
     await page.keyboard.press('Escape');
