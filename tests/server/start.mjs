@@ -59,6 +59,17 @@ export function changeSaved(folder, sql) {
   }
 }
 
+/** 꺼 둔 서버에 저장된 모든 별명 */
+export function savedNames(folder) {
+  return readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite')).flatMap((file) => {
+    const db = new DatabaseSync(join(folder, file));
+    const has = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'students'").get();
+    const names = has ? db.prepare('SELECT name FROM students').all().map((s) => s.name) : [];
+    db.close();
+    return names;
+  });
+}
+
 export async function check(name, body) {
   try {
     await body();

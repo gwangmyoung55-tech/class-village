@@ -5,7 +5,7 @@ import { api, ApiError } from './api';
 import { askText, button, confirmed, field, h, redraw, toast } from './dom';
 import { housePicture } from './housePicture';
 import { showPins } from './pins';
-import { problemsTab } from './problems';
+import { problemsTab, type QuizDraft } from './problems';
 
 /** 반에 일을 시키고 화면을 새로 그린다. 됐으면 true. onError를 주면 안 된 까닭을 그쪽에서 알린다. */
 export type Run = (c: ClassCommand, onError?: (code: string, message: string) => void) => Promise<boolean>;
@@ -22,8 +22,15 @@ export function classPage(into: HTMLElement, startCode: string, back: () => void
   let tab: Tab = 'village';
   let chosenMinutes = 40;
   let turned = false;
+  /** 아직 저장하지 않은 것. 다른 일을 하느라 새로 그려도 남는다 */
+  let typedNames = '';
+  const draft: QuizDraft = {};
+  /** 답을 기다리는 명령. 두 번 눌러도 한 번만 보낸다 */
+  const pending = new Set<string>();
   let all = false;
   let results: Results | undefined;
+  let resultsError = '';
+  let resultsAsked = 0;
   let gone = false;
   /** 나중에 보낸 요청의 답을 앞선 답이 덮지 않게 한다 */
   let asked = 0;
@@ -35,10 +42,12 @@ export function classPage(into: HTMLElement, startCode: string, back: () => void
   };
 
   const run: Run = async (c, onError) => {
+    const what = JSON.stringify(c);
+    if (pending.has(what)) return false;
+    pending.add(what);
     const n = ++asked;
     try {
       const done = await api.command(code, c);
-      if (gone) return true;
       if (n === asked) take(done.view);
       draw();
       if (done.pins) await showPins(done.pins, code);
@@ -48,10 +57,13 @@ export function classPage(into: HTMLElement, startCode: string, back: () => void
       if (onError) onError(e instanceof ApiError ? e.code : '', message);
       else toast(message);
       return false;
+    } finally {
+      pending.delete(what);
     }
   };
 
   async function refresh(quiet = false): Promise<void> {
+    if (pending.size) return;
     const n = ++asked;
     try {
       const done = await api.view(code);
@@ -66,21 +78,22 @@ export function classPage(into: HTMLElement, startCode: string, back: () => void
   }
 
   async function loadResults(): Promise<void> {
+    const n = ++resultsAsked;
     results = undefined;
+    resultsError = '';
     draw();
     try {
       const got = await api.results(code, all);
-      if (gone) return;
-      results = got;
-      draw();
+      if (n === resultsAsked) results = got;
     } catch (e) {
-      toast((e as Error).message);
+      if (n === resultsAsked) resultsError = (e as Error).message;
     }
+    if (tab === 'results') draw();
   }
 
   function draw(): void {
     if (gone || !view) return;
-    const body = { village: villageTab, students: studentsTab, problems: () => problemsTab(view, run), results: resultsTab, settings: settingsTab }[tab]();
+    const body = { village: villageTab, students: studentsTab, problems: () => problemsTab(view, run, draft), results: resultsTab, settings: settingsTab }[tab]();
     redraw(into,
       h('div', { class: 'row between' },
         h('div', { class: 'row' }, button('← 반 목록', back, { key: 'back' }), h('h1', {}, view.name)),
@@ -145,7 +158,8 @@ export function classPage(into: HTMLElement, startCode: string, back: () => void
 
   function studentsTab(): HTMLElement[] {
     const free = MAX_STUDENTS - view.students.length;
-    const names = h('textarea', { rows: 6, placeholder: '하람\n도윤\n별똥별', key: 'names' });
+    const names = h('textarea', { rows: 6, placeholder: '하람\n도윤\n별똥별', key: 'names', value: typedNames });
+    names.oninput = () => (typedNames = names.value);
     const add = async (e: Event) => {
       e.preventDefault();
       const list = names.value.split('\n').map((n) => n.trim().normalize('NFC')).filter(Boolean);
@@ -157,8 +171,9 @@ export function classPage(into: HTMLElement, startCode: string, back: () => void
       if (twice) return toast(`'${twice}'이 두 번 있어요. 별명은 서로 달라야 해요.`);
       if (list.length > free) return toast(`지금은 ${free}명까지 더 넣을 수 있어요.`);
       const typed = names.value;
-      names.value = '';
-      if (!(await run({ do: 'addStudents', names: list }))) names.value = typed;
+      // 새로 그리기 전에 비워야 넣은 별명이 다시 나오지 않는다
+      typedNames = '';
+      if (!(await run({ do: 'addStudents', names: list }))) names.value = typedNames = typed;
     };
     return [
       h('section', {},
@@ -190,7 +205,7 @@ export function classPage(into: HTMLElement, startCode: string, back: () => void
     const pick = (value: boolean, name: string) =>
       button(name, () => ((all = value), void loadResults()), { key: `all-${value}`, 'aria-pressed': all === value });
     const choose = h('div', { class: 'row' }, pick(false, '마지막으로 연 뒤'), pick(true, '처음부터 모두'), button('새로 보기', loadResults, { key: 'again' }));
-    if (!results) return [h('section', {}, choose, h('p', {}, '결과를 불러오고 있어요.'))];
+    if (!results) return [h('section', {}, choose, h('p', {}, resultsError || '결과를 불러오고 있어요.'))];
     const example = (text: string) => {
       const td = h('td', { class: 'math-text' });
       writeMath(td, text);

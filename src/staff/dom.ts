@@ -42,12 +42,17 @@ export function toast(text: string): void {
   toastTimer = setTimeout(() => box.classList.remove('on'), 4000);
 }
 
-/** 창을 띄운다. 닫히면 끝난다. */
-export function openDialog(build: (close: () => void) => Child[], label: string): Promise<void> {
+/** 창을 띄운다. 닫히면 끝난다. keep이면 Esc로 닫히지 않는다. */
+export function openDialog(build: (close: () => void) => Child[], label: string, keep = false): Promise<void> {
   return new Promise((done) => {
     const dialog = h('dialog', { 'aria-label': label });
     const close = () => dialog.close();
     dialog.append(...build(close).filter((c): c is Node | string => Boolean(c)));
+    if (keep) {
+      dialog.setAttribute('closedby', 'none');
+      dialog.addEventListener('cancel', (e) => e.preventDefault());
+      dialog.addEventListener('keydown', (e) => e.key === 'Escape' && e.preventDefault());
+    }
     dialog.addEventListener('close', () => {
       dialog.remove();
       done();
@@ -69,7 +74,7 @@ export async function confirmed(title: string, text: string, yes: string): Promi
 }
 
 /** 한 줄 글을 묻는다. 그만두면 null */
-export async function askText(title: string, label: string, value: string, maxlength: number): Promise<string | null> {
+export async function askText(title: string, label: string, value: string, maxlength: number, yes = '바꾸기'): Promise<string | null> {
   let answer: string | null = null;
   await openDialog((close) => {
     const input = h('input', { type: 'text', value, maxlength, required: true, autocomplete: 'off' });
@@ -81,7 +86,7 @@ export async function askText(title: string, label: string, value: string, maxle
     };
     return [
       h('form', { onsubmit: submit }, h('h2', {}, title), field(label, input),
-        h('div', { class: 'row end' }, button('그만두기', close), h('button', { class: 'main' }, '바꾸기'))),
+        h('div', { class: 'row end' }, button('그만두기', close), h('button', { class: 'main' }, yes))),
     ];
   }, title);
   return answer;

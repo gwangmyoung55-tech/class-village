@@ -11,5 +11,5 @@ export function showPins(pins: Pin[], code: string): Promise<void> {
         h('div', { class: 'pin' }, h('strong', {}, name), h('span', {}, `비밀번호 ${pin}`), h('small', {}, `반 코드 ${code}`), h('small', {}, location.host)))),
     ),
     h('div', { class: 'row end no-print' }, button('인쇄하기', () => window.print()), button('다 적었어요', close, { class: 'main' })),
-  ], '비밀번호 카드');
+  ], '비밀번호 카드', true);
 }

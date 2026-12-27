@@ -4,6 +4,10 @@ import { UNITS } from '../shared/units';
 import { MAX_PROBLEMS, type ClassView, type Problem, type QuizChoice } from '../shared/staff';
 import { button, confirmed, field, h, openDialog, toast } from './dom';
 import type { Run } from './classPage';
+import { browseBasics } from './basics';
+
+/** 고르다 만 문제 설정. 저장하면 비운다. units는 표시한 단원 그대로다 */
+export type QuizDraft = { quiz?: QuizChoice };
 
 const SOURCES: [QuizChoice['source'], string, string][] = [
   ['mix', '섞어서', '선생님 문제와 기본 문제가 반반씩 나와요.'],
@@ -11,14 +15,14 @@ const SOURCES: [QuizChoice['source'], string, string][] = [
   ['basic', '기본 문제만', '5학년 수학 기본 문제만 나와요.'],
 ];
 
-export function problemsTab({ quiz, problems }: ClassView, run: Run): HTMLElement[] {
+export function problemsTab({ quiz, problems }: ClassView, run: Run, draft: QuizDraft): HTMLElement[] {
   const math = (text: string) => {
     const p = h('p', { class: 'math-text' });
     writeMath(p, text);
     return p;
   };
   return [
-    h('section', {}, h('h2', {}, '어떤 문제를 낼까요?'), choiceForm(quiz, run)),
+    h('section', {}, h('h2', {}, '어떤 문제를 낼까요?'), choiceForm(quiz, run, draft)),
     h('section', {},
       h('div', { class: 'row between' },
         h('h2', {}, `선생님 문제 ${problems.length}개`),
@@ -36,8 +40,9 @@ export function problemsTab({ quiz, problems }: ClassView, run: Run): HTMLElemen
   ] as HTMLElement[];
 }
 
-function choiceForm(quiz: QuizChoice, run: Run): HTMLElement {
-  const all = quiz.units.length === 0;
+function choiceForm(saved: QuizChoice, run: Run, draft: QuizDraft): HTMLElement {
+  const quiz = draft.quiz ?? saved;
+  const all = !draft.quiz && saved.units.length === 0;
   const boxes = UNITS.map((u) => ({ u, input: h('input', { type: 'checkbox', checked: all || quiz.units.includes(u.id) }) }));
   const units = h('fieldset', {},
     h('legend', {}, '기본 문제를 낼 단원'),
@@ -50,15 +55,28 @@ function choiceForm(quiz: QuizChoice, run: Run): HTMLElement {
     row: h('label', { class: 'choice' },
       h('input', { type: 'radio', name: 'source', value: id, checked: id === quiz.source }), h('span', {}, h('strong', {}, name), h('small', {}, help))),
   }));
+  const read = (): QuizChoice => ({
+    source: radios.find((r) => r.row.querySelector('input')!.checked)!.id,
+    units: boxes.filter((b) => b.input.checked).map((b) => b.u.id),
+  });
+  const onchange = () => {
+    draft.quiz = read();
+    unsaved.hidden = false;
+  };
+  const unsaved = h('span', { class: 'lock', hidden: !draft.quiz }, '아직 저장하지 않았어요');
   const submit = async (e: Event) => {
     e.preventDefault();
-    const source = radios.find((r) => r.row.querySelector('input')!.checked)!.id;
-    const chosen = boxes.filter((b) => b.input.checked).map((b) => b.u.id);
+    const kept = draft.quiz;
+    const { source, units: chosen } = read();
     if (!chosen.length) return toast('단원을 하나 이상 골라 주세요.');
+    draft.quiz = undefined;
     if (await run({ do: 'setQuiz', quiz: { source, units: chosen.length === UNITS.length ? [] : chosen } }))
       toast('저장했어요. 다음 문제부터 바뀌어요.');
+    else draft.quiz = kept;
   };
-  return h('form', { onsubmit: submit }, ...radios.map((r) => r.row), units, h('button', { class: 'main', key: 'save-quiz' }, '저장하기'));
+  return h('form', { onsubmit: submit, onchange }, ...radios.map((r) => r.row), units,
+    h('div', { class: 'row' }, h('button', { class: 'main', key: 'save-quiz' }, '저장하기'),
+      button('기본 문제 훑어보기', browseBasics, { key: 'browse' }), unsaved));
 }
 
 function edit(run: Run, id?: number, old?: Problem): Promise<void> {

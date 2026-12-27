@@ -39,6 +39,7 @@ export class StaffObject extends DurableObject<{ OPERATOR_PASSWORD?: string }> {
     if (!valid()) return { error: 'invite' };
     const sealed = await seal(password);
     const deviceHash = await sha256(device);
+    const session = await newSession();
     // 비밀번호를 바꾸는 동안 다른 사람이 같은 초대 코드를 썼을 수 있다
     if (!valid()) return { error: 'invite' };
     if (this.sql.exec('SELECT 1 FROM teachers WHERE login = ?', login).toArray().length) return { error: 'taken' };
@@ -50,7 +51,7 @@ export class StaffObject extends DurableObject<{ OPERATOR_PASSWORD?: string }> {
       this.gate.remember(id, deviceHash);
       return id;
     });
-    return { token: await this.begin(id) };
+    return { token: this.begin(id, session) };
   }
 
   async login(login: string, password: string, device: string): Promise<{ token: string } | SessionError> {
@@ -63,16 +64,17 @@ export class StaffObject extends DurableObject<{ OPERATOR_PASSWORD?: string }> {
     }
     const verdict = await this.gate.check(teacher, password, deviceHash);
     if (verdict !== 'ok') return { error: verdict };
+    const session = await newSession();
     if (!this.same(teacher)) return { error: 'wrong' };
     if (teacher.stopped) return { error: 'stopped' };
     this.gate.remember(teacher.id, deviceHash);
-    return { token: await this.begin(teacher.id) };
+    return { token: this.begin(teacher.id, session) };
   }
 
   async operate(password: string): Promise<{ token: string } | SessionError> {
     const stamp = await this.operatorStamp();
     if (!stamp || !samePin(bytes(stamp), bytes(await sha256(`operator:${password}`)))) return { error: 'wrong' };
-    return { token: await this.begin(OPERATOR, stamp) };
+    return { token: this.begin(OPERATOR, await newSession(), stamp) };
   }
 
   async logout(token: string): Promise<void> {
@@ -95,15 +97,17 @@ export class StaffObject extends DurableObject<{ OPERATOR_PASSWORD?: string }> {
   }
 
   /** 비밀번호를 바꾸고 다른 곳의 로그인은 모두 끊는다. */
-  async changePassword(id: number, token: string, old: string, next: string): Promise<{ error?: string }> {
+  async changePassword(id: number, token: string, old: string, next: string, device: string): Promise<{ error?: string }> {
+    const hash = await sha256(token);
+    const deviceHash = await sha256(device);
     const [teacher] = this.sql.exec<TeacherRow>('SELECT * FROM teachers WHERE id = ?', id).toArray();
     if (!teacher) return { error: 'wrong' };
-    const hash = await sha256(token);
-    const verdict = await this.gate.check(teacher, old, null);
+    const verdict = await this.gate.check(teacher, old, deviceHash);
     if (verdict !== 'ok') return { error: verdict };
     const sealed = await seal(next);
     if (!this.same(teacher)) return { error: 'wrong' };
     this.gate.reset(id, sealed);
+    this.gate.remember(id, deviceHash);
     this.sql.exec('DELETE FROM sessions WHERE teacher = ? AND hash <> ?', id, hash);
     return {};
   }
@@ -195,9 +199,8 @@ export class StaffObject extends DurableObject<{ OPERATOR_PASSWORD?: string }> {
     }
   }
 
-  private async begin(teacher: number, stamp: string | null = null): Promise<string> {
-    const token = newToken();
-    const hash = await sha256(token);
+  /** 기다리지 않고 적는다. 기다리는 사이에 비밀번호가 바뀌면 옛 비밀번호로 한 로그인이 남는다. */
+  private begin(teacher: number, { token, hash }: { token: string; hash: string }, stamp: string | null = null): string {
     this.sql.exec('DELETE FROM sessions WHERE until <= ?', Date.now());
     this.sql.exec('INSERT INTO sessions VALUES (?, ?, ?, ?)', hash, teacher, stamp, Date.now() + SESSION_MS);
     return token;
@@ -214,6 +217,11 @@ export class StaffObject extends DurableObject<{ OPERATOR_PASSWORD?: string }> {
     const password = this.env.OPERATOR_PASSWORD;
     return password && password.length >= 16 ? sha256(`operator:${password}`) : null;
   }
+}
+
+async function newSession() {
+  const token = newToken();
+  return { token, hash: await sha256(token) };
 }
 
 const bytes = (text: string) => new TextEncoder().encode(text);

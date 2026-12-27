@@ -78,13 +78,30 @@ await check('운영자가 초대 코드를 만들고, 선생님이 가입해 반
   await click(t, '학생 넣기');
   await says(t, '비밀번호 카드');
   await shot(t, 'staff-pins');
+  await t.keyboard.press('Escape');
+  await t.keyboard.press('Escape');
   const pin = /\d{4}/.exec(await t.locator('.pin', { hasText: '하람' }).textContent())[0];
   assert.equal(await t.locator('.pin').count(), 3);
   await click(t, '다 적었어요');
   await says(t, '<i>별</i>');
   await shot(t, 'staff-students');
 
+  // 적다 만 별명은 다른 일을 해도 남는다
+  await t.getByLabel('별명 (한 줄에 하나씩)').fill('적다 만 별명');
+  await click(t, '도윤의 별명 바꾸기');
+  await t.getByLabel('새 별명').fill('도도');
+  await t.keyboard.press('Enter');
+  await says(t, '도도');
+  assert.equal(await t.getByLabel('별명 (한 줄에 하나씩)').inputValue(), '적다 만 별명');
+
   await click(t, '문제');
+  await click(t, '기본 문제 훑어보기');
+  await says(t, '정답: ');
+  await t.getByLabel('단원', { exact: true }).selectOption({ index: 4 });
+  await shot(t, 'staff-basics');
+  await click(t, '닫기');
+  // 고르다 만 설정은 문제를 넣고 지워도 남는다
+  await t.getByLabel(/선생님 문제만/).check();
   await click(t, '문제 넣기');
   const form = t.getByRole('dialog');
   await form.getByLabel('문제', { exact: true }).fill('{1/2} + {1/4}은 얼마일까요?');
@@ -97,9 +114,10 @@ await check('운영자가 초대 코드를 만들고, 선생님이 가입해 반
   t.problems.length = 0;
   await form.getByLabel('정답', { exact: true }).fill('3/4');
   await shot(t, 'staff-problem');
-  await form.getByRole('button', { name: '저장하기' }).click();
+  await form.getByRole('button', { name: '저장하기' }).dblclick();
   await form.waitFor({ state: 'hidden' });
   await says(t, '정답 3/4');
+  await says(t, '선생님 문제 1개');
   // 객관식
   await click(t, '문제 넣기');
   await form.getByLabel('문제', { exact: true }).fill('짝수는?');
@@ -116,7 +134,7 @@ await check('운영자가 초대 코드를 만들고, 선생님이 가입해 반
   await t.getByRole('button', { name: '지우기', exact: true }).last().click();
   await yes(t, '문제 지우기');
   await says(t, '선생님 문제 1개');
-  await t.getByLabel(/선생님 문제만/).check();
+  assert.ok(await t.getByLabel(/선생님 문제만/).isChecked());
   await click(t, '저장하기');
   await says(t, '다음 문제부터 바뀌어요');
   await shot(t, 'staff-problems');

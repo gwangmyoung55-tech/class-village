@@ -91,6 +91,7 @@ export class ClassObject extends DurableObject {
   /** 표를 갖춘다. 전에 만든 반이면 그 뒤에 생긴 표와 칸을 더한다. */
   private prepare(): void {
     this.quiz.prepare();
+    this.quiz.prepareIds();
     this.stocks.prepare();
     this.bridge.prepare();
     this.houses.prepare();
@@ -325,8 +326,14 @@ export class ClassObject extends DurableObject {
 
   /** 실시간 연결을 연다. 누구인지는 연결 뒤 hello로 밝힌다. */
   async fetch(): Promise<Response> {
-    if (!this.exists()) return new Response(null, { status: 404 });
     const { 0: client, 1: ws } = new WebSocketPair();
+    if (!this.exists()) {
+      // 반 코드가 바뀌었거나 반이 없어졌다. 기기가 끝없이 다시 잇지 않고 코드를 새로 묻게 한다.
+      ws.accept();
+      send(ws, { t: 'bye', reason: 'login' });
+      ws.close(1000, 'login');
+      return new Response(null, { status: 101, webSocket: client });
+    }
     this.ctx.acceptWebSocket(ws);
     setTag(ws, { person: null, since: Date.now() });
     setTimeout(() => {

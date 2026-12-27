@@ -80,7 +80,7 @@ export const api = {
     sessionStorage.removeItem(TOKEN);
   },
   me: () => call<Me>('me'),
-  changePassword: (old: string, next: string) => call<void>('password', { old, next }),
+  changePassword: (old: string, next: string) => call<void>('password', { old, next, device: device() }),
   makeClass: (name: string) => call<{ code: string }>('classes', { name }),
   view: (code: string) => call<Done>(`classes/${code}`),
   command: (code: string, c: ClassCommand) => call<Done>(`classes/${code}`, c),

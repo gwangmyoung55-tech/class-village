@@ -111,7 +111,7 @@ function classes(login: string, list: MyClass[]): void {
   redraw(main,
     h('div', { class: 'row between' }, h('h1', {}, '우리 반'),
       button('새 반 만들기', async () => {
-        const name = await askText('새 반 만들기', '반 이름 (10글자까지)', '', 10);
+        const name = await askText('새 반 만들기', '반 이름 (10글자까지)', '', 10, '반 만들기');
         if (!name) return;
         try {
           open((await api.makeClass(name)).code);

@@ -197,6 +197,10 @@ await Promise.all([
     await c.tell({ do: 'removeProblem', id: 1 });
     assert.equal((await c.tell({ do: 'saveProblem', id: 1, problem: sum })).error, 'missing');
     assert.equal((await c.tell({ do: 'saveProblem', problem: sum })).view.problems[0].id, 2);
+    // 아이가 풀고 있는 문제를 지우고 새로 넣어도 번호가 겹치지 않는다
+    await ask(3);
+    await c.tell({ do: 'removeProblem', id: 2 });
+    assert.equal((await c.tell({ do: 'saveProblem', problem: sum })).view.problems[0].id, 3);
     assert.equal((await results(true)).missed[0].example, '(지운 문제)');
     await c.tell({ do: 'close' });
     await sleep(20);
@@ -209,7 +213,7 @@ await Promise.all([
 await check('6단계에서 만든 반도 열리고, 닫았다 다시 열면 다리에 또 보탤 수 있다', async () => {
   const c = await newClass(['하람', '도윤']);
   await server.stop({ keep: true });
-  changeSaved(server.folder, `DROP TABLE opened_houses; DROP TABLE locks; ALTER TABLE info DROP COLUMN opened_at;
+  changeSaved(server.folder, `DROP TABLE opened_houses; DROP TABLE locks; DROP TABLE problem_ids; ALTER TABLE info DROP COLUMN opened_at;
     UPDATE students SET x = 51, z = 0`);
   server = await startServer({ port: server.port, folder: server.folder, devTools: false });
   let n = 0;

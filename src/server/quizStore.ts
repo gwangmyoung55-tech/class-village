@@ -32,6 +32,15 @@ export class QuizStore {
     this.sql.exec('INSERT INTO stock (student, blocks, bait) SELECT id, ?, ? FROM students', START_BLOCKS, START_BAIT);
   }
 
+  /** 마지막으로 쓴 선생님 문제 번호. 번호를 다시 쓰면 지운 문제의 기록이나 아직 푸는 아이의 답이 새 문제에 붙는다. */
+  prepareIds(): void {
+    if (this.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'problem_ids'").toArray().length) return;
+    this.sql.exec(`
+      CREATE TABLE problem_ids (last INTEGER NOT NULL);
+      INSERT INTO problem_ids SELECT COALESCE(MAX(id), 0) FROM problems;
+    `);
+  }
+
   configure({ source, units = [], problems = [] }: QuizSetup): void {
     this.choose({ source, units });
     for (const p of problems) this.save(p);
@@ -59,13 +68,8 @@ export class QuizStore {
     if (id !== undefined)
       return this.sql.exec('UPDATE problems SET data = ? WHERE id = ? RETURNING 1', data, id).toArray().length ? 'ok' : 'missing';
     if (this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM problems').one().n >= MAX_PROBLEMS) return 'full';
-    // 지운 문제의 번호를 다시 쓰면 새 문제가 이미 푼 것으로 보인다
-    this.sql.exec(
-      `INSERT INTO problems (id, data) VALUES (1 + MAX(
-        (SELECT COALESCE(MAX(id), 0) FROM problems),
-        (SELECT COALESCE(MAX(CAST(key AS INTEGER)), 0) FROM finished WHERE kind = 'teacher')), ?)`,
-      data,
-    );
+    const { last } = this.sql.exec<{ last: number }>('UPDATE problem_ids SET last = last + 1 RETURNING last').one();
+    this.sql.exec('INSERT INTO problems (id, data) VALUES (?, ?)', last, data);
     return 'ok';
   }
 

@@ -58,8 +58,8 @@ export async function staffApi(request: Request, env: Env, path: string, ip: str
 
   if (who.role !== 'teacher') return fail(403, 'role');
   if (path === 'password' && !get) {
-    if (!isTyped(body.old) || !isPassword(body.next)) return fail(400, 'bad');
-    const { error } = await staff.changePassword(who.id, token, body.old, body.next);
+    if (!isTyped(body.old) || !isPassword(body.next) || !isSecret(body.device)) return fail(400, 'bad');
+    const { error } = await staff.changePassword(who.id, token, body.old, body.next, body.device);
     // 401은 로그인이 끊겼다는 뜻으로만 쓴다
     return error ? fail(error === 'locked' ? 423 : 409, error) : new Response(null, { status: 204 });
   }
@@ -81,7 +81,10 @@ export async function staffApi(request: Request, env: Env, path: string, ip: str
   }
   if (get) {
     const view = await village.view();
-    return view ? Response.json({ view }) : fail(404, 'none');
+    if (view) return Response.json({ view });
+    // 지우다 만 반이다
+    await staff.dropClass(room);
+    return fail(404, 'none');
   }
   if (body.do === 'newCode') return Response.json({ code: await staff.changeCode(room) });
   if (body.do === 'delete') {

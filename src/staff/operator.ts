@@ -64,4 +64,4 @@ const showPassword = (login: string, password: string) =>
     h('p', {}, `${login} 선생님께 알려 주세요. 이 비밀번호는 지금만 볼 수 있어요.`),
     h('p', { class: 'big' }, h('strong', {}, password)),
     h('div', { class: 'row end' }, button('다 적었어요', close, { class: 'main' })),
-  ], '새 비밀번호');
+  ], '새 비밀번호', true);

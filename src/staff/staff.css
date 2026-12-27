@@ -67,6 +67,7 @@ small {
 }
 button,
 input,
+select,
 textarea {
   box-sizing: border-box;
   border: 2px solid #27314a;
@@ -343,4 +344,16 @@ dialog .narrow {
   padding: 8px 14px;
   border-radius: 10px;
   background: #fff1cc;
+}
+.basics li {
+  margin-bottom: 14px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #dfe3ec;
+}
+.basics p {
+  margin: 0 0 4px;
+}
+select {
+  min-height: 44px;
+  padding: 4px 12px;
 }

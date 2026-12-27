@@ -112,6 +112,11 @@ export class Login {
       });
       if (r.ok) return this.onEnter({ code: this.code, token: (await r.json()).token });
       if (r.status === 403) return this.show('closed');
+      if (r.status === 404) {
+        this.start();
+        el('code-error').textContent = '반 코드가 바뀌었어요. 선생님께 새 코드를 물어보세요.';
+        return;
+      }
       if (r.status === 429) {
         error.textContent = BUSY;
         return;
