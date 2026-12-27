@@ -3,8 +3,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { check, freePort, post } from './start.mjs';
 
-await check('npm run demo 하나로 시험 반이 준비된다', async () => {
-  const child = spawn('npm', ['run', 'demo'], {
+await check('demo 명령 하나로 시험 반이 준비된다', async () => {
+  // npm run demo는 게임을 다시 만들어, 함께 도는 다른 시험 서버가 읽던 파일을 지운다
+  const child = spawn(process.execPath, ['scripts/demo.mjs'], {
     cwd: fileURLToPath(new URL('../../', import.meta.url)), detached: true,
     env: { ...process.env, PORT: String(await freePort()) },
   });

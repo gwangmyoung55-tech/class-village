@@ -77,6 +77,11 @@ await Promise.all([
     await cast(page);
     await page.waitForTimeout(700);
     await page.screenshot({ path: root + 'test-results/fish-wait.png' });
+    // 기다리는 동안 돌아서지 않아 찌가 늘 보인다
+    await page.keyboard.down('ArrowLeft');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('ArrowLeft');
+    assert.ok(Math.abs((await page.evaluate(() => window.__village.player.heading)) - Math.PI / 2) < 0.01);
     await prompt(page, '지금이에요! 당기기');
     await page.screenshot({ path: root + 'test-results/fish-bite.png' });
     await page.keyboard.press('Space');
@@ -142,8 +147,13 @@ await Promise.all([
     assert.equal(count(page, '"trade"'), 0);
     await page.screenshot({ path: root + 'test-results/trade.png' });
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    // 길게 눌러도 한 마리만 바꾼다
+    await page.keyboard.down('Enter');
     await dialog(page).getByText('색 블록 5개를 받았어요!').waitFor();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(300);
+    assert.equal(count(page, '"trade"'), 1);
     await stock(page, '물고기 2 · 색 블록 5');
     await page.keyboard.press('ArrowDown'); // 메기 줄
     await page.keyboard.press('Enter');
@@ -160,6 +170,7 @@ await Promise.all([
     await bar.waitFor();
     await page.keyboard.press('KeyC');
     await bar.getByRole('button', { name: '노랑' }).waitFor();
+    assert.ok((await bar.boundingBox()).height < 70, '막대가 두 줄이 됨');
     await page.keyboard.press('KeyE');
     await page.keyboard.press('Space');
     await stock(page, '블록 20 · 미끼 1 · 물고기 0 · 색 블록 19');

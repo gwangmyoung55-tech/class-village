@@ -230,7 +230,9 @@ function start(): void {
     const playing = isPlaying();
     const others = remote.at(performance.now());
     village.setPeople(others);
-    village.update(dt, playing && !builder.goingHome ? keyboard.read() : STILL);
+    const input = playing && !builder.goingHome ? keyboard.read() : STILL;
+    // 줄을 던져 둔 동안 돌아서면 찌가 보이지 않으므로 앞뒤로 걸을 때만 받는다
+    village.update(dt, angler.isOut ? { ...input, turn: 0 } : input);
     angler.update(now, playing && !builder.goingHome);
     builder.update(now);
     showActivity();

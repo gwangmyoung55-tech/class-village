@@ -45,9 +45,10 @@ type Tag = { person: Person | null; since: number };
 
 const HELLO_WITHIN_MS = 5_000;
 const SEND_EVERY_MS = 100;
-/** 인터넷이 잠깐 멈췄다 한꺼번에 도착하는 것까지 봐준다 */
-const MAX_MESSAGES_PER_SECOND = 60;
-/** 이만큼 넘치면 사람이 아니므로 끊는다 */
+/**
+ * 이보다 많으면 사람이 아니므로 끊는다. 인터넷이 몇 초 멈췄다 밀린 것이 한꺼번에 와도 이보다 훨씬 적다.
+ * 그 아래에서는 버리지 않는다. 답을 못 들으면 기기가 서버와 어긋나기 때문이다.
+ */
 const ABUSE_PER_SECOND = 600;
 const SILENT_MS = 30_000;
 const SWEEP_EVERY_MS = 5_000;
@@ -194,11 +195,9 @@ export class ClassObject extends DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    const count = this.countMessage(ws);
-    if (count > ABUSE_PER_SECOND) return this.dismiss(ws);
+    if (this.countMessage(ws) > ABUSE_PER_SECOND) return this.dismiss(ws);
     const m = parseClientMessage(raw);
-    // 짓기와 집으로 가기는 넘쳐도 반드시 답해야 기기가 서버와 어긋나지 않는다
-    if (!m || (count > MAX_MESSAGES_PER_SECOND && m.t !== 'build' && m.t !== 'home')) return;
+    if (!m) return;
     if (m.t === 'hello') return this.greet(ws, m.token);
 
     const { person } = tagOf(ws);

@@ -40,6 +40,10 @@ export class Angler {
     return this.state === 'wait' ? '찌가 가라앉을 때까지 기다려요' : '지금이에요! 당기기';
   }
 
+  get isOut(): boolean {
+    return this.state !== 'idle';
+  }
+
   get isWaiting(): boolean {
     return this.state === 'wait';
   }

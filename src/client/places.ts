@@ -7,6 +7,8 @@ import { FONT } from './nameTags';
 const WOOD = 0xa9764a;
 /** 물고기 번호마다의 색 */
 export const FISH_COLORS = [0x9fb4c0, 0xb98a4e, 0x5c5a66, 0xffb52e, 0xcfe3ea, 0xf07fa0];
+/** 교환대 지붕 높이 */
+export const BOOTH_TOP = 2.9;
 const LEAP_SECONDS = 0.9;
 
 type Part = [x: number, y: number, z: number, w: number, h: number, d: number, color: number];
@@ -31,13 +33,13 @@ export function places(): THREE.Group {
     parts.push([bx + 0.3 + i * 0.6, 1.12, ez - 0.75, 0.42, 0.42, 0.42, color]),
   );
   // 길 안내와 낚시터 팻말 기둥
-  parts.push([GUIDE.x - 0.07, 0, GUIDE.z - 0.12, 0.14, 1.5, 0.1, WOOD], [SPOT.x - 0.07, 0, SPOT.z - 0.12, 0.14, 1.5, 0.1, WOOD]);
+  parts.push([GUIDE.x - 0.07, 0, GUIDE.z - 0.12, 0.14, 1.5, 0.1, WOOD], [SPOT.x - 0.07, 0, SPOT.z - 0.05, 0.14, 1.24, 0.04, WOOD]);
   group.add(new THREE.Mesh(mergeGeometries(parts.map(box)), new THREE.MeshLambertMaterial({ vertexColors: true })));
 
   group.add(
-    board('색 블록 교환대', 3.2, (bx + ex) / 2, 2.35, ez + 0.02),
+    board('색 블록 교환대', 3.2, (bx + ex) / 2, 2.35, ez + 0.02, true),
     board('낚시터 →', 2.4, GUIDE.x, 1.5, GUIDE.z),
-    board('낚시터', 1.8, SPOT.x, 1.5, SPOT.z),
+    board('낚시터', 1.8, SPOT.x, 1.5, SPOT.z, true),
   );
   return group;
 }
@@ -51,8 +53,8 @@ function box([x, y, z, w, h, d, color]: Part): THREE.BufferGeometry {
   return g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 }
 
-/** 앞뒤에서 모두 읽히는 글자판 */
-function board(text: string, width: number, x: number, y: number, z: number): THREE.Group {
+/** 글자판. back이면 뒤에서도 읽힌다. */
+function board(text: string, width: number, x: number, y: number, z: number, back = false): THREE.Group {
   const height = 0.55;
   const canvas = document.createElement('canvas');
   canvas.height = 96;
@@ -70,13 +72,14 @@ function board(text: string, width: number, x: number, y: number, z: number): TH
   g.fillText(text, canvas.width / 2, 52, canvas.width - 40);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const front = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map }));
-  const back = new THREE.Mesh(
+  const written = new THREE.MeshBasicMaterial({ map });
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(width, height), written);
+  const behind = new THREE.Mesh(
     new THREE.PlaneGeometry(width, height).rotateY(Math.PI),
-    new THREE.MeshLambertMaterial({ color: WOOD }),
+    back ? written : new THREE.MeshLambertMaterial({ color: WOOD }),
   );
   const group = new THREE.Group();
-  group.add(front, back);
+  group.add(front, behind);
   group.position.set(x, y, z);
   return group;
 }

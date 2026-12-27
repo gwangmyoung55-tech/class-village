@@ -20,7 +20,7 @@ const trade = async (c, fish) => {
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 
 // 걸어가는 시간을 아끼려고, 서버를 꺼 둔 사이 저장된 자리를 고쳐 둔다. 하람은 낚시터, 도윤은 교환대, 서아는 광장
-const codes = await Promise.all(Array.from({ length: 6 }, make));
+const codes = await Promise.all(Array.from({ length: 7 }, make));
 const { port, folder } = server;
 const restart = async (sql) => {
   await server.stop({ keep: true });
@@ -32,12 +32,13 @@ await restart(`
   UPDATE students SET x = 6, z = -6 WHERE id = 1;
   UPDATE stock SET bait = 3 WHERE student = 0;
   UPDATE stock SET fish = '[2,1,1,0,0,1]' WHERE student = 1;
+  UPDATE students SET x = 6, z = -7.2 WHERE id = 2;
 `);
 const enter = (code, i) => join(server.url, code, names[i], i);
 
 await Promise.all([
   check('찌가 가라앉은 뒤 당기면 미끼 1개로 물고기 1마리를 잡는다', async () => {
-    const [a, c] = [await enter(codes[0], 0), await enter(codes[0], 2)];
+    const [a, c] = [await enter(codes[0], 0), await enter(codes[0], 1)];
     assert.deepEqual(await stock(a), { blocks: 20, bait: 3, colors: 0, fish: [0, 0, 0, 0, 0, 0] });
     const from = Date.now();
     cast(a);
@@ -115,6 +116,22 @@ await Promise.all([
     assert.deepEqual(many.map((m) => m.colors).sort((x, y) => y - x).slice(0, 2), [5 + 5 + 10 + 20, 0]);
     assert.deepEqual(await stock(b), { blocks: 20, bait: 1, colors: 45, fish: [0, 0, 0, 0, 0, 0] });
     assert.equal((await trade(c, null)).why, 'place');
+  }),
+
+  check('인터넷이 멈췄다 이어져 밀린 메시지가 한꺼번에 와도 교환과 낚시에 답한다', async () => {
+    const [a, b] = [await enter(codes[6], 0), await enter(codes[6], 1)];
+    for (let i = 0; i < 150; i++) b.send({ t: 'move', x: 6, z: -6, heading: i / 10 });
+    assert.equal((await trade(b, 0)).colors, 5);
+    for (let i = 0; i < 150; i++) a.send({ t: 'move', x: 51, z: 9, heading: i / 10 });
+    cast(a);
+    hook(a);
+    assert.equal((await fished(a)).why, 'early');
+  }),
+
+  check('교환대가 생긴 자리에 있던 아이는 집 앞에서 시작한다', async () => {
+    const c = await enter(codes[6], 2);
+    const { x, z } = last(c, 'welcome').people.find((p) => p.id === 2);
+    assert.ok(z < -20, `${x}, ${z}`);
   }),
 
   check('색 블록은 색 블록으로 셈하고 돌려받는다', async () => {

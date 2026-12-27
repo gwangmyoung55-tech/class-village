@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAX_STUDENTS, PLOT_D, PLOT_H, PLOT_W, WALK_SPEED } from '../shared/constants';
+import { BOOTH, within } from '../shared/fishing';
 import { stepMover, type Mover, type MoveInput } from '../shared/movement';
 import { Block, type PlotGrid } from '../shared/plotGrid';
 import type { Look, PlotSign } from '../shared/protocol';
-import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD } from '../shared/village';
+import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD, type BlockAt } from '../shared/village';
 import { backStar, Characters } from './character';
 import { FollowCamera } from './followCamera';
 import { NameTags } from './nameTags';
 import { BLOCK_COLORS, buildPlotMesh } from './plotMesh';
-import { places, Tackle, type Float } from './places';
+import { BOOTH_TOP, places, Tackle, type Float } from './places';
 import { plotSigns } from './plotSigns';
 import type { DrawnPerson } from './remotePeople';
 
@@ -75,7 +76,9 @@ export function createVillage(
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
 
   const solid = makeSolid(plots);
-  const blockAt = makeBlockAt(plots);
+  const houseAt = makeBlockAt(plots);
+  /** 카메라가 들어가면 안 되는 곳 */
+  const blockAt: BlockAt = (x, y, z) => houseAt(x, y, z) || (y < BOOTH_TOP && within({ x, z }, BOOTH));
 
   const tackle = new Tackle();
   scene.add(ground(), bridge(), places(), tackle.object, ...trees());

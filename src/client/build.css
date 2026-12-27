@@ -69,3 +69,20 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
+@media (max-width: 1200px) {
+  #build,
+  #build-kinds {
+    gap: 5px;
+  }
+  #build button {
+    padding: 0 8px;
+    font-size: 15px;
+  }
+  #build-kinds i {
+    margin-right: 4px;
+  }
+  #build-level {
+    min-width: 52px;
+    font-size: 15px;
+  }
+}

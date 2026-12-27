@@ -35,7 +35,11 @@ export class TradePanel {
     el('trade-fish').append(...this.rows.map((r) => r.row));
     el('trade-all').onclick = () => this.trade(null);
     el('trade-close').onclick = () => this.close();
-    this.panel.onkeydown = moveBetweenButtons;
+    this.panel.onkeydown = (e) => {
+      // 길게 누른 Enter가 물고기를 잇달아 바꾸지 않게 한다
+      if (e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter')) e.preventDefault();
+      else moveBetweenButtons(e);
+    };
     window.addEventListener('keydown', (e) => {
       if (this.isOpen && e.code === 'Escape' && !e.isComposing) this.close();
     });
@@ -51,6 +55,7 @@ export class TradePanel {
 
   open(): void {
     this.say('');
+    this.setWaiting(false);
     this.panel.hidden = false;
     for (const id of ['top', 'bottom']) el(id).inert = true;
     // 길게 누른 Space가 단추를 누르지 않도록 단추가 아니라 창에 둔다
