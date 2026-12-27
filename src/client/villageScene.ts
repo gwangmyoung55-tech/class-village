@@ -1,16 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAX_STUDENTS, PLOT_D, PLOT_H, PLOT_W, WALK_SPEED } from '../shared/constants';
-import { BOOTH, within } from '../shared/fishing';
+import { within } from '../shared/area';
+import { FAR_BANK, isOpen, type Bridge } from '../shared/bridge';
+import { BOOTH } from '../shared/fishing';
 import { stepMover, type Mover, type MoveInput } from '../shared/movement';
 import { Block, type PlotGrid } from '../shared/plotGrid';
 import type { Look, PlotSign } from '../shared/protocol';
 import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD, type BlockAt } from '../shared/village';
 import { backStar, Characters } from './character';
+import { BridgeModel } from './bridgeModel';
+import { Confetti } from './confetti';
 import { FollowCamera } from './followCamera';
 import { NameTags } from './nameTags';
 import { BLOCK_COLORS, buildPlotMesh } from './plotMesh';
-import { BOOTH_TOP, places, Tackle, type Float } from './places';
+import { BOOTH_TOP, BridgeSign, places, Tackle, type Float } from './places';
 import { plotSigns } from './plotSigns';
 import type { DrawnPerson } from './remotePeople';
 
@@ -45,6 +49,10 @@ export type Village = {
   setFloat(float: Float): void;
   /** 잡은 물고기가 튀어 오른다 */
   leap(fish: number): void;
+  /** 우리 반 다리를 지금 모은 만큼 그리고, 완성되었으면 건널 수 있게 한다 */
+  setBridge(bridge: Bridge): void;
+  /** 내 둘레에 색종이를 뿌린다 */
+  celebrate(): void;
   /** 자동 시험용: 지금 보이는 다른 아이들과 떠 있는 말 */
   seen(): { people: DrawnPerson[]; phraseOf(id: number): string | undefined };
 };
@@ -75,13 +83,19 @@ export function createVillage(
   scene.add(sun);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
 
-  const solid = makeSolid(plots);
+  let bridgeOpen = false;
+  const solid = makeSolid(plots, () => bridgeOpen);
   const houseAt = makeBlockAt(plots);
   /** 카메라가 들어가면 안 되는 곳 */
   const blockAt: BlockAt = (x, y, z) => houseAt(x, y, z) || (y < BOOTH_TOP && within({ x, z }, BOOTH));
 
   const tackle = new Tackle();
-  scene.add(ground(), bridge(), places(), tackle.object, ...trees());
+  const bridge = new BridgeModel();
+  const bridgeSign = new BridgeSign();
+  const confetti = new Confetti();
+  // 속도 시험에서는 가장 무거운 완성된 다리를 그린다
+  bridge.show(crowd ? { given: 1, need: 1 } : { given: 0, need: 0 });
+  scene.add(ground(), bridge.object, bridgeSign.object, places(), tackle.object, confetti.object, ...trees());
   const houseMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
   const houses = plots.map((_, i) => {
     const house = new THREE.Mesh(new THREE.BufferGeometry(), houseMaterial);
@@ -144,6 +158,7 @@ export function createVillage(
       people.place(me, now, Math.hypot(now.x - before.x, now.z - before.z));
 
       tackle.update(dt, now);
+      confetti.update(dt, now);
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
       const lift = target && !underRoof(now) ? target.y + BUILD_VIEW : 0;
@@ -251,6 +266,14 @@ export function createVillage(
 
     leap: (fish) => tackle.leap(fish),
 
+    setBridge(next) {
+      bridgeOpen = isOpen(next);
+      bridge.show(next);
+      bridgeSign.show(next);
+    },
+
+    celebrate: () => confetti.start(),
+
     setTarget(next) {
       target = next;
       marker.object.visible = next !== null;
@@ -346,28 +369,11 @@ function rect(x: number, z: number, w: number, d: number, color: number): THREE.
   return paint(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x + w / 2, 0, z + d / 2), color);
 }
 
-function box(x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
-  return paint(new THREE.BoxGeometry(w, h, d).translate(x + w / 2, y + h / 2, z + d / 2), color);
-}
-
 function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   const { r, g: green, b } = new THREE.Color(color);
   const colors = new Float32Array(g.attributes.position.count * 3);
   for (let i = 0; i < colors.length; i += 3) colors.set([r, green, b], i);
   return g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-}
-
-/** 반 전체가 함께 지을, 짓다 만 다리 */
-function bridge(): THREE.Mesh {
-  const parts: THREE.BufferGeometry[] = [];
-  const planks = (RIVER.maxX - RIVER.minX) / 0.5;
-  for (let i = 0; i < planks; i++)
-    if (i < 9 || i > 14) parts.push(box(RIVER.minX + i * 0.5, 0.05, -1.5, 0.44, 0.15, 3, 0xc99a5e));
-  for (const z of [-1.6, 1.45]) {
-    for (const x of [0, 2, 4.2, 7.8]) parts.push(box(RIVER.minX + x, 0, z, 0.18, 1.1, 0.18, 0xa9764a));
-    parts.push(box(RIVER.minX, 0.85, z + 0.03, 4.3, 0.12, 0.12, 0xa9764a));
-  }
-  return new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ vertexColors: true }));
 }
 
 /** 마을 둘레와 강 건너 숲. 걸어갈 수 없는 곳에만 심는다. */
@@ -376,7 +382,12 @@ function trees(): THREE.Object3D[] {
   const spots = Array.from({ length: TREES }, (_, i) => {
     const along = -60 + r() * 120;
     const out = 4 + r() * 12;
-    if (i % 5 < 2) return { x: RIVER.maxX + 2 + r() * 14, z: along };
+    if (i % 5 < 2) {
+      const x = RIVER.maxX + 2 + r() * 14;
+      // 강 건너 빈터와 그 뒤에 서는 카메라 자리는 비워 둔다
+      const clear = x < FAR_BANK.maxX + 5 && along > FAR_BANK.minZ - 4 && along < FAR_BANK.maxZ + 4;
+      return { x: clear ? x + 12 : x, z: along };
+    }
     if (i % 5 === 2) return { x: WORLD.minX - out, z: along };
     return { x: -50 + r() * 98, z: i % 5 === 3 ? WORLD.minZ - out : WORLD.maxZ + out };
   });

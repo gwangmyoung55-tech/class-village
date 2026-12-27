@@ -1,24 +1,23 @@
 import { FISH } from '../shared/constants';
 import { canTrade } from '../shared/fishing';
 import type { ClientMessage, ServerMessage } from '../shared/protocol';
-import { moveBetweenButtons } from './arrowButtons';
+import { Panel } from './panel';
 import { FISH_COLORS } from './places';
 import type { Village } from './villageScene';
 
 const el = (id: string) => document.getElementById(id)!;
 
 /** 광장 교환대의 창. 물고기를 색 블록으로 바꾼다. */
-export class TradePanel {
-  private readonly panel = el('trade');
+export class TradePanel extends Panel {
   private readonly rows: { row: HTMLElement; count: HTMLElement }[];
   private fish: number[] = [];
   private n = 0;
-  private waiting = false;
 
   constructor(
     private readonly village: Village,
     private readonly send: (m: ClientMessage) => void,
   ) {
+    super('trade');
     this.rows = FISH.map(({ name, rarity, price }, kind) => {
       const row = document.createElement('li');
       const color = document.createElement('i');
@@ -34,44 +33,10 @@ export class TradePanel {
     });
     el('trade-fish').append(...this.rows.map((r) => r.row));
     el('trade-all').onclick = () => this.trade(null);
-    el('trade-close').onclick = () => this.close();
-    this.panel.onkeydown = (e) => {
-      // 길게 누른 Enter가 물고기를 잇달아 바꾸지 않게 한다
-      if (e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter')) e.preventDefault();
-      else moveBetweenButtons(e);
-    };
-    window.addEventListener('keydown', (e) => {
-      if (this.isOpen && e.code === 'Escape' && !e.isComposing) this.close();
-    });
-  }
-
-  get isOpen(): boolean {
-    return !this.panel.hidden;
   }
 
   get prompt(): string | null {
     return canTrade(this.village.player) ? '물고기 교환하기' : null;
-  }
-
-  open(): void {
-    this.say('');
-    this.setWaiting(false);
-    this.panel.hidden = false;
-    for (const id of ['top', 'bottom']) el(id).inert = true;
-    // 길게 누른 Space가 단추를 누르지 않도록 단추가 아니라 창에 둔다
-    this.panel.focus();
-  }
-
-  close(): void {
-    if (!this.isOpen) return;
-    this.panel.hidden = true;
-    for (const id of ['top', 'bottom']) el(id).inert = false;
-    (document.activeElement as HTMLElement | null)?.blur();
-  }
-
-  /** 새로 이어졌을 때. 답을 못 들은 교환의 결과는 새로 받은 재료에 들어 있다. */
-  resume(): void {
-    this.setWaiting(false);
   }
 
   setFish(fish: number[]): void {
@@ -84,9 +49,7 @@ export class TradePanel {
     el('trade-none').hidden = colors > 0;
     el('trade-all').hidden = colors === 0;
     el('trade-all').textContent = `모두 색 블록 ${colors}개로 바꾸기`;
-    // 누른 단추가 사라졌으면 방향키를 다시 쓸 수 있게 창으로 돌아온다
-    const at = document.activeElement;
-    if (this.isOpen && (!this.panel.contains(at) || at?.closest('[hidden]'))) this.panel.focus();
+    this.keepFocus();
   }
 
   receive(m: Extract<ServerMessage, { t: 'traded' }>): void {
@@ -101,14 +64,5 @@ export class TradePanel {
     if (this.waiting || !this.fish.some((n, i) => n > 0 && (kind === null || kind === i))) return;
     this.setWaiting(true);
     this.send({ t: 'trade', n: ++this.n, fish: kind });
-  }
-
-  private setWaiting(waiting: boolean): void {
-    this.waiting = waiting;
-    for (const b of this.panel.querySelectorAll('button:not(#trade-close)')) b.setAttribute('aria-disabled', String(waiting));
-  }
-
-  private say(text: string): void {
-    el('trade-status').textContent = text;
   }
 }

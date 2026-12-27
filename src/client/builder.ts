@@ -43,7 +43,7 @@ export class Builder {
   private kind = 0;
   private level = 0;
   private palette = BASIC;
-  private stock: Stock = { blocks: 0, bait: 0, colors: 0, fish: [] };
+  private stock: Stock = { blocks: 0, bait: 0, colors: 0, fish: [], gifts: 0 };
   private baitInUse = false;
   private pending: Pending[] = [];
   private lastRequest = 0;

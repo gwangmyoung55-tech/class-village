@@ -27,3 +27,8 @@ export const FISH: { name: string; rarity: '흔함' | '드묾' | '아주 드묾'
 export const BITE_AFTER_MS = { min: 2000, max: 6000 };
 /** 찌가 가라앉은 뒤 이 안에 당겨야 한다. 느린 인터넷에서 오가는 시간도 들어 있다. */
 export const HOOK_WITHIN_MS = 2500;
+
+/** 다리에 필요한 블록은 학생 수의 이만큼 배 */
+export const BRIDGE_PER_STUDENT = 20;
+/** 한 명이 마을이 열릴 때마다 다리에 보탤 수 있는 블록 */
+export const GIVE_PER_OPENING = 10;

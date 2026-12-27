@@ -1,7 +1,9 @@
+import { isOpen, type Bridge } from '../shared/bridge';
 import type { MoveInput, Mover } from '../shared/movement';
 import { PlotGrid } from '../shared/plotGrid';
 import { PHRASES, type ByeReason, type ClientMessage, type ServerMessage } from '../shared/protocol';
 import { Angler } from './angler';
+import { BridgePanel } from './bridgePanel';
 import { Builder } from './builder';
 import { Connection } from './connection';
 import './game.css';
@@ -31,6 +33,7 @@ const SEND_EVERY_MS = 100;
 const SAVED = 'village-session';
 /** 이만큼 기다려도 못 들어가면 이유를 알린다 */
 const TROUBLE_AFTER_MS = 8_000;
+const CHEER_MS = 8_000;
 
 const el = (id: string) => document.getElementById(id)!;
 let screen: Screen;
@@ -60,8 +63,8 @@ function start(): void {
   let lost = false;
   let troubleTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online && !trade.isOpen);
-  const isPlaying = () => screen === 'playing' && online && !quiz.isOpen && !trade.isOpen;
+  const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online && !trade.isOpen && !giving.isOpen);
+  const isPlaying = () => screen === 'playing' && online && !quiz.isOpen && !trade.isOpen && !giving.isOpen;
   const notify = makeNotice(el('notice'));
   /** 서버가 지금 자리를 알고 셈하게 한다 */
   const act = (m: ClientMessage) => {
@@ -69,14 +72,18 @@ function start(): void {
     connection?.send(m);
   };
   const trade = new TradePanel(village, act);
+  const giving = new BridgePanel(village, act);
+  let bridge: Bridge | undefined;
+  let cheerTimer: ReturnType<typeof setTimeout> | undefined;
   const builder = new Builder(village, act, notify, isPlaying, actHere);
   const angler = new Angler(village, act, notify, (using) => builder.useBait(using));
 
-  /** 낚시터나 교환대에서 할 일을 한다. 그런 곳이 아니면 false */
+  /** 낚시터, 교환대, 다리 앞에서 할 일을 한다. 그런 곳이 아니면 false */
   function actHere(): boolean {
     if (builder.goingHome) return true;
     if (angler.prompt) angler.press();
     else if (trade.prompt) trade.open();
+    else if (giving.prompt) giving.open();
     else return false;
     return true;
   }
@@ -86,13 +93,29 @@ function start(): void {
   };
 
   function showActivity(): void {
-    const text = isPlaying() ? (angler.prompt ?? trade.prompt) : null;
+    const text = isPlaying() ? (angler.prompt ?? trade.prompt ?? giving.prompt) : null;
     el('activity').hidden = !text;
     el('activity').classList.toggle('waiting', angler.isWaiting);
     el('activity').classList.toggle('now', angler.isBiting);
     if (text && el('activity-text').textContent !== text) el('activity-text').textContent = text;
   }
-  const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen && !trade.isOpen);
+  const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen && !trade.isOpen && !giving.isOpen);
+
+  /** 짓던 다리가 완성되면 함께 축하한다. 끊긴 사이에 완성되었어도 다시 이어지면 본다. */
+  function setBridge(next: Bridge): void {
+    const finished = bridge !== undefined && !isOpen(bridge) && isOpen(next);
+    bridge = next;
+    village.setBridge(next);
+    giving.setBridge(next);
+    if (!finished) return;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) village.celebrate();
+    el('cheer').hidden = false;
+    clearTimeout(cheerTimer);
+    cheerTimer = setTimeout(hideCheer, CHEER_MS);
+  }
+  function hideCheer(): void {
+    el('cheer').hidden = true;
+  }
 
   function sendPosition(): void {
     if (builder.goingHome) return;
@@ -134,6 +157,9 @@ function start(): void {
     quiz.reset();
     angler.reset();
     trade.close();
+    giving.close();
+    bridge = undefined;
+    hideCheer();
     builder.reset();
     el('retrying').hidden = true;
     const saved = sessionStorage.getItem(SAVED);
@@ -156,6 +182,8 @@ function start(): void {
         village.setSigns(m.plots);
         angler.reset();
         trade.resume();
+        giving.resume();
+        setBridge(m.bridge);
         builder.welcome(me.id, m.houses);
         village.restart(me);
         sent = village.player;
@@ -181,12 +209,17 @@ function start(): void {
       case 'stock':
         angler.setBait(m.bait);
         trade.setFish(m.fish);
+        giving.setStock(m.blocks, m.gifts);
         return builder.receive(m);
       case 'bite':
       case 'fished':
         return angler.receive(m);
       case 'traded':
         return trade.receive(m);
+      case 'bridge':
+        return setBridge(m.bridge);
+      case 'gave':
+        return giving.receive(m);
       case 'built':
       case 'refused':
         return builder.receive(m);
@@ -204,6 +237,9 @@ function start(): void {
     quiz.reset();
     angler.reset();
     trade.close();
+    giving.close();
+    bridge = undefined;
+    hideCheer();
     builder.reset();
     sessionStorage.removeItem(SAVED);
     remote.reset([], 0);

@@ -53,3 +53,9 @@ test('낚시와 교환', () => {
   for (const bad of [{ t: 'cast' }, { t: 'hook', n: 'a' }, { t: 'trade', n: 1 }, { t: 'trade', n: 1, fish: 6 }, { t: 'trade', n: 1, fish: -1 }, { t: 'trade', n: 1, fish: 0.5 }])
     expect(parseClientMessage(JSON.stringify(bad))).toBeNull();
 });
+
+test('다리에 블록 보태기', () => {
+  expect(parseClientMessage('{"t":"give","n":1,"blocks":10}')).toEqual({ t: 'give', n: 1, blocks: 10 });
+  for (const blocks of [0, -1, 11, 1.5, '3', null])
+    expect(parseClientMessage(JSON.stringify({ t: 'give', n: 1, blocks }))).toBeNull();
+});

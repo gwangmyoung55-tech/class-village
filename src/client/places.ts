@@ -1,26 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BOOTH, FISHING_SPOT } from '../shared/fishing';
+import { isOpen, type Bridge } from '../shared/bridge';
+import { BOOTH, FAR_SPOT, FISHING_SPOT } from '../shared/fishing';
 import type { Mover } from '../shared/movement';
+import { RIVER } from '../shared/village';
 import { FONT } from './nameTags';
+import { box, WOOD, type Part } from './shapes';
 
-const WOOD = 0xa9764a;
 /** 물고기 번호마다의 색 */
 export const FISH_COLORS = [0x9fb4c0, 0xb98a4e, 0x5c5a66, 0xffb52e, 0xcfe3ea, 0xf07fa0];
 /** 교환대 지붕 높이 */
 export const BOOTH_TOP = 2.9;
+const BOARD_H = 0.55;
 const LEAP_SECONDS = 0.9;
-
-type Part = [x: number, y: number, z: number, w: number, h: number, d: number, color: number];
 
 /** 낚시터 발판, 광장의 교환대와 길 안내 팻말 */
 export function places(): THREE.Group {
   const group = new THREE.Group();
-  const { minX, maxX, minZ, maxZ } = FISHING_SPOT;
   const parts: Part[] = [];
-  for (let x = minX; x < maxX + 0.8; x += 0.5) parts.push([x, 0, minZ, 0.44, 0.012, maxZ - minZ, 0xc99a5e]);
-  for (const z of [minZ, (minZ + maxZ) / 2, maxZ]) parts.push([maxX + 0.7, -0.2, z - 0.1, 0.2, 0.9, 0.2, WOOD]);
-  parts.push([maxX + 0.75, 0.55, minZ, 0.1, 0.1, maxZ - minZ, WOOD]);
+  // 강 양쪽 발판과 물가 난간
+  for (const [spot, start, rail] of [[FISHING_SPOT, FISHING_SPOT.minX, RIVER.minX + 0.7], [FAR_SPOT, RIVER.maxX - 0.75, RIVER.maxX - 0.85]] as const) {
+    const depth = spot.maxZ - spot.minZ;
+    for (let i = 0; i < 7; i++) parts.push([start + i * 0.5, 0, spot.minZ, 0.44, 0.012, depth, 0xc99a5e]);
+    for (const z of [spot.minZ, (spot.minZ + spot.maxZ) / 2, spot.maxZ]) parts.push([rail, -0.2, z - 0.1, 0.2, 0.9, 0.2, WOOD]);
+    parts.push([rail + 0.05, 0.55, spot.minZ, 0.1, 0.1, depth, WOOD]);
+  }
 
   const { minX: bx, maxX: ex, minZ: bz, maxZ: ez } = BOOTH;
   parts.push([bx, 0, bz, ex - bx, 1, ez - bz, 0xd9a866], [bx - 0.1, 1, bz - 0.1, ex - bx + 0.2, 0.12, ez - bz + 0.2, WOOD]);
@@ -34,31 +38,43 @@ export function places(): THREE.Group {
   );
   // 길 안내와 낚시터 팻말 기둥
   parts.push([GUIDE.x - 0.07, 0, GUIDE.z - 0.12, 0.14, 1.5, 0.1, WOOD], [SPOT.x - 0.07, 0, SPOT.z - 0.05, 0.14, 1.24, 0.04, WOOD]);
+  parts.push([FAR.x - 0.07, 0, FAR.z - 0.02, 0.14, 1.24, 0.04, WOOD], [BUILD.x + 0.02, 0, BUILD.z - 0.07, 0.04, 1.24, 0.14, WOOD]);
   group.add(new THREE.Mesh(mergeGeometries(parts.map(box)), new THREE.MeshLambertMaterial({ vertexColors: true })));
 
   group.add(
     board('색 블록 교환대', 3.2, (bx + ex) / 2, 2.35, ez + 0.02, true),
     board('낚시터 →', 2.4, GUIDE.x, 1.5, GUIDE.z),
     board('낚시터', 1.8, SPOT.x, 1.5, SPOT.z, true),
+    board('강 건너 낚시터', 2.6, FAR.x, 1.5, FAR.z, true),
   );
   return group;
 }
 const GUIDE = { x: 10.5, z: -3 };
 const SPOT = { x: 50.6, z: FISHING_SPOT.minZ - 0.5 };
-
-function box([x, y, z, w, h, d, color]: Part): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(w, h, d).translate(x + w / 2, y + h / 2, z + d / 2);
-  const { r, g: green, b } = new THREE.Color(color);
-  const colors = Array.from({ length: g.attributes.position.count }, () => [r, green, b]).flat();
-  return g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-}
+const FAR = { x: 61.6, z: FAR_SPOT.maxZ + 0.5 };
+const BUILD = { x: 51.2, z: -3.6 };
 
 /** 글자판. back이면 뒤에서도 읽힌다. */
 function board(text: string, width: number, x: number, y: number, z: number, back = false): THREE.Group {
-  const height = 0.55;
   const canvas = document.createElement('canvas');
   canvas.height = 96;
-  canvas.width = Math.round((96 * width) / height);
+  canvas.width = Math.round((96 * width) / BOARD_H);
+  write(canvas, text);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const written = new THREE.MeshBasicMaterial({ map });
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(width, BOARD_H), written);
+  const behind = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, BOARD_H).rotateY(Math.PI),
+    back ? written : new THREE.MeshLambertMaterial({ color: WOOD }),
+  );
+  const group = new THREE.Group();
+  group.add(front, behind);
+  group.position.set(x, y, z);
+  return group;
+}
+
+function write(canvas: HTMLCanvasElement, text: string): void {
   const g = canvas.getContext('2d')!;
   g.fillStyle = '#fff6e2';
   g.fillRect(0, 0, canvas.width, canvas.height);
@@ -70,18 +86,21 @@ function board(text: string, width: number, x: number, y: number, z: number, bac
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, canvas.width / 2, 52, canvas.width - 40);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const written = new THREE.MeshBasicMaterial({ map });
-  const front = new THREE.Mesh(new THREE.PlaneGeometry(width, height), written);
-  const behind = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, height).rotateY(Math.PI),
-    back ? written : new THREE.MeshLambertMaterial({ color: WOOD }),
-  );
-  const group = new THREE.Group();
-  group.add(front, behind);
-  group.position.set(x, y, z);
-  return group;
+}
+
+/** 다리 앞에서 길을 바라보며 반이 모은 수를 알리는 팻말 */
+export class BridgeSign {
+  readonly object = board('함께 짓는 다리', 3.6, BUILD.x, 1.5, BUILD.z, true).rotateY(-Math.PI / 2);
+  private text = '';
+
+  show(bridge: Bridge): void {
+    const text = isOpen(bridge) ? '우리 반이 지은 다리' : bridge.need ? `함께 짓는 다리 ${bridge.given}/${bridge.need}` : '함께 짓는 다리';
+    if (text === this.text) return;
+    this.text = text;
+    const { map } = (this.object.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>).material;
+    write(map!.image as HTMLCanvasElement, text);
+    map!.needsUpdate = true;
+  }
 }
 
 /** wait: 기다림, bite: 찌가 가라앉음 */
@@ -131,7 +150,10 @@ export class Tackle {
   update(dt: number, player: Mover): void {
     this.time += dt;
     // 캐릭터 머리에 가리지 않게 오른쪽 앞에 던진다
-    const water = { x: Math.max(player.x + 3.2, FISHING_SPOT.maxX + 2.6), z: player.z + 1.7 };
+    // 강 건너에서는 서쪽을 보므로 모두 뒤집는다
+    const side = player.x < (RIVER.minX + RIVER.maxX) / 2 ? 1 : -1;
+    const reach = side > 0 ? Math.max(player.x + 3.2, RIVER.minX + 2.6) : Math.min(player.x - 3.2, RIVER.maxX - 2.6);
+    const water = { x: reach, z: player.z + side * 1.7 };
     this.gear.visible = this.float !== null;
     if (this.float) {
       const biting = this.float === 'bite';
@@ -141,9 +163,9 @@ export class Tackle {
       this.ripple.position.set(water.x, 0.03, water.z);
       this.ripple.scale.setScalar(0.2 + wave * (biting ? 1.2 : 0.5));
       this.ripple.material.opacity = (1 - wave) * 0.9;
-      this.rod.position.set(player.x + 0.25, 0.75, player.z + 0.32);
-      this.rod.rotation.x = 0.4;
-      this.rod.rotation.z = biting ? -1.15 : -0.85;
+      this.rod.position.set(player.x + side * 0.25, 0.75, player.z + side * 0.32);
+      this.rod.rotation.x = side * 0.4;
+      this.rod.rotation.z = side * (biting ? -1.15 : -0.85);
       const tip = this.rod.localToWorld(new THREE.Vector3(0, 1.9, 0));
       const points = this.line.geometry.attributes.position;
       points.setXYZ(0, tip.x, tip.y, tip.z);
@@ -154,7 +176,7 @@ export class Tackle {
     this.fish.visible = t < 1;
     if (t < 1) {
       this.fish.position.set(water.x + (player.x - water.x) * t, 0.8 * t + Math.sin(t * Math.PI) * 2.2, water.z + (player.z - water.z) * t);
-      this.fish.rotation.set(t * 9, Math.PI / 2, 0);
+      this.fish.rotation.set(t * 9, (side * Math.PI) / 2, 0);
     }
   }
 }

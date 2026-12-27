@@ -1,7 +1,7 @@
-import { FISH } from '../shared/constants';
+import { FISH, GIVE_PER_OPENING } from '../shared/constants';
 import type { Stock } from '../shared/protocol';
 
-type Row = { blocks: number; bait: number; colors: number; fish: string };
+type Row = { blocks: number; bait: number; colors: number; fish: string; gifts: number };
 
 /** 학생마다 가진 것. 한 줄에 모아 두어 무엇을 하든 저장 한 줄로 끝난다. */
 export class StockStore {
@@ -16,7 +16,13 @@ export class StockStore {
   }
 
   read(student: number): Stock {
-    const row = this.sql.exec<Row>('SELECT blocks, bait, colors, fish FROM stock WHERE student = ?', student).one();
+    const row = this.sql
+      .exec<Row>(
+        `SELECT blocks, bait, colors, fish, ? - CASE WHEN gave_opening = opening THEN gave ELSE 0 END AS gifts
+          FROM stock, info WHERE student = ?`,
+        GIVE_PER_OPENING, student,
+      )
+      .one();
     const fish = JSON.parse(row.fish) as number[];
     return { ...row, fish: FISH.map((_, i) => fish[i] ?? 0) };
   }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { FISH } from '../src/shared/constants';
-import { BOOTH, canFish, canTrade, FISHING_SPOT, pickFish } from '../src/shared/fishing';
+import { BOOTH, canTrade, FISHING_SPOT, fishingSpot, pickFish } from '../src/shared/fishing';
 import { Block, isColor, PlotGrid } from '../src/shared/plotGrid';
 import { makeSolid, plotFront, RIVER, SPAWN } from '../src/shared/village';
 
@@ -31,11 +31,11 @@ test('낚시터는 걸어서 닿는 강가이고, 광장과 집 앞에서는 낚
   const solid = makeSolid([]);
   const { minX, minZ, maxZ } = FISHING_SPOT;
   for (const z of [minZ, (minZ + maxZ) / 2, maxZ]) {
-    expect(canFish({ x: RIVER.minX - 0.31, z })).toBe(true);
+    expect(fishingSpot({ x: RIVER.minX - 0.31, z })).toBe('near');
     expect(solid(minX, z)).toBe(false);
   }
-  expect(canFish(SPAWN)).toBe(false);
-  for (let i = 0; i < 30; i++) expect(canFish(plotFront(i)) || canTrade(plotFront(i))).toBe(false);
+  expect(fishingSpot(SPAWN)).toBeNull();
+  for (let i = 0; i < 30; i++) expect(fishingSpot(plotFront(i)) || canTrade(plotFront(i))).toBeFalsy();
 });
 
 test('교환대는 막혀 있고, 바로 앞에 서면 쓸 수 있다', () => {

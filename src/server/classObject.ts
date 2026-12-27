@@ -1,15 +1,17 @@
 import { DurableObject } from 'cloudflare:workers';
 import { HAIRS, SHIRTS } from '../shared/looks';
+import { canGive } from '../shared/bridge';
 import { overlaps, REACH } from '../shared/build';
-import { canFish, canTrade, pickFish } from '../shared/fishing';
+import { canTrade, fishingSpot, pickFish } from '../shared/fishing';
 import { blocked } from '../shared/movement';
 import { Block } from '../shared/plotGrid';
 import {
-  parseClientMessage, type BuiltCell, type ByeReason, type ClientMessage, type FishingMiss, type Look, type Person, type Refusal,
+  parseClientMessage, type BuiltCell, type ByeReason, type ClientMessage, type FishingMiss, type GiveRefusal, type Look, type Person, type Refusal,
   type ServerMessage,
 } from '../shared/protocol';
 import { Room } from '../shared/room';
 import { makeSolid, plotFront, plotOrigin, SPAWN } from '../shared/village';
+import { BridgeStore } from './bridgeStore';
 import { Fishing } from './fishing';
 import { HouseStore } from './houseStore';
 import { LoginLimit } from './loginLimit';
@@ -61,12 +63,14 @@ export class ClassObject extends DurableObject {
   private readonly stocks = new StockStore(this.sql);
   private readonly fishing = new Fishing();
   private readonly houses = new HouseStore(this.ctx.storage);
-  private readonly solid = makeSolid(this.houses.plots);
+  private readonly bridge = new BridgeStore(this.ctx.storage);
+  private readonly solid = makeSolid(this.houses.plots, () => this.bridge.open);
   private readonly room = new Room(this.solid);
   /** 아직 알리지 않은 바뀐 칸 */
   private built: BuiltCell[] = [];
   private readonly traffic = new WeakMap<WebSocket, { from: number; count: number }>();
   private readonly greeting = new WeakSet<WebSocket>();
+  private bridgeGrew = false;
   private sending = false;
   private sweptAt = 0;
 
@@ -76,6 +80,7 @@ export class ClassObject extends DurableObject {
     if (this.exists()) {
       this.quiz.prepare();
       this.stocks.prepare();
+      this.bridge.prepare();
       this.houses.prepare();
     }
     // 쉬었다 깨어났으면 이어져 있는 사람들로 방을 되살린다
@@ -120,6 +125,7 @@ export class ClassObject extends DurableObject {
     );
     this.quiz.prepare();
     this.stocks.prepare();
+    this.bridge.prepare();
     this.houses.prepare();
     if (quiz) this.quiz.configure(quiz);
     await this.ctx.storage.setAlarm(openUntil);
@@ -216,6 +222,8 @@ export class ClassObject extends DurableObject {
       this.hook(ws, person.id, m.n);
     } else if (m.t === 'trade') {
       this.trade(ws, person.id, m);
+    } else if (m.t === 'give') {
+      this.give(ws, person.id, m);
     } else if (m.t === 'ask') {
       this.sendProblem(ws, person.id);
     } else if (m.t === 'answer') {
@@ -267,6 +275,7 @@ export class ClassObject extends DurableObject {
     const plots = this.sql.exec<{ index: number; name: string }>('SELECT id AS "index", name FROM students ORDER BY id');
     send(ws, {
       t: 'welcome', you: person.id, people: this.room.people(), plots: plots.toArray(), houses: this.houses.encoded(),
+      bridge: this.bridge.read(),
     });
     send(ws, { t: 'stock', ...this.stocks.read(person.id) });
   }
@@ -297,7 +306,7 @@ export class ClassObject extends DurableObject {
   private cast(ws: WebSocket, id: number, n: number): void {
     const miss = (why: FishingMiss) => send(ws, { t: 'fished', n, fish: null, why });
     const me = this.room.get(id);
-    if (!me || !canFish(me)) return miss('place');
+    if (!me || !fishingSpot(me)) return miss('place');
     if (this.stocks.read(id).bait < 1) return miss('bait');
     this.fishing.cast(id, n, { bite: () => send(ws, { t: 'bite', n }), late: () => miss('late') });
   }
@@ -306,7 +315,8 @@ export class ClassObject extends DurableObject {
     const miss = (why: FishingMiss) => send(ws, { t: 'fished', n, fish: null, why });
     const pulled = this.fishing.pull(id, n);
     if (pulled !== 'caught') return miss(pulled);
-    const fish = pickFish(Math.random(), false);
+    const me = this.room.get(id);
+    const fish = pickFish(Math.random(), me !== undefined && fishingSpot(me) === 'far');
     const landed = attempt(() => this.stocks.land(id, fish));
     if (!landed) return miss(landed === undefined ? 'save' : 'bait');
     send(ws, { t: 'stock', ...this.stocks.read(id) });
@@ -320,6 +330,18 @@ export class ClassObject extends DurableObject {
     if (!colors) return send(ws, { t: 'traded', n, colors: 0, why: colors === undefined ? 'save' : 'none' });
     send(ws, { t: 'stock', ...this.stocks.read(id) });
     send(ws, { t: 'traded', n, colors });
+  }
+
+  private give(ws: WebSocket, id: number, { n, blocks }: { n: number; blocks: number }): void {
+    const refuse = (why: GiveRefusal) => send(ws, { t: 'gave', n, blocks: 0, why });
+    const me = this.room.get(id);
+    if (!me || !canGive(me)) return refuse('place');
+    const given = attempt(() => this.bridge.give(id, blocks)) ?? 'save';
+    if (typeof given === 'string') return refuse(given);
+    send(ws, { t: 'stock', ...this.stocks.read(id) });
+    send(ws, { t: 'gave', n, blocks: given });
+    this.bridgeGrew = true;
+    this.sendSoon();
   }
 
   private sendProblem(ws: WebSocket, student: number): void {
@@ -357,6 +379,8 @@ export class ClassObject extends DurableObject {
       this.sending = false;
       if (this.built.length) this.broadcast({ t: 'built', cells: this.built });
       this.built = [];
+      if (this.bridgeGrew) this.broadcast({ t: 'bridge', bridge: this.bridge.read() });
+      this.bridgeGrew = false;
       const moves = this.room.takeMoves();
       if (moves.length) this.broadcast({ t: 'moves', moves });
       for (const ws of this.ctx.getWebSockets()) {

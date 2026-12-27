@@ -146,7 +146,8 @@ await check('재료 표가 생기기 전에 만든 반도 처음 재료를 가�
   for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite'))) {
     const db = new DatabaseSync(path(folder, file));
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'stock'").get()) {
-      for (const t of ['stock', 'quiz', 'finished', 'problems', 'quiz_setup']) db.exec(`DROP TABLE ${t}`);
+      for (const t of ['stock', 'quiz', 'finished', 'problems', 'quiz_setup', 'bridge']) db.exec(`DROP TABLE ${t}`);
+      db.exec('ALTER TABLE info DROP COLUMN opening');
       old++;
     }
     db.close();

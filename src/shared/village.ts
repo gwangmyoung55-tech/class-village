@@ -1,5 +1,7 @@
 import { MAX_STUDENTS, PLOT_D } from './constants';
-import { BOOTH, within } from './fishing';
+import { within } from './area';
+import { CROSSING, FAR_BANK } from './bridge';
+import { BOOTH } from './fishing';
 import type { Mover } from './movement';
 import { Block, type PlotGrid } from './plotGrid';
 
@@ -55,8 +57,8 @@ export function makeBlockAt(plots: PlotGrid[]): BlockAt {
   return (x, y, z) => find(x, y, z) !== Block.Empty;
 }
 
-/** 그 자리를 걸어서 지날 수 없는지 알려 주는 함수를 만든다. 문은 지나갈 수 있다. */
-export function makeSolid(plots: PlotGrid[]): Solid {
+/** 그 자리를 걸어서 지날 수 없는지 알려 주는 함수를 만든다. 문은 지나갈 수 있다. bridgeOpen은 다리가 완성되었는지 */
+export function makeSolid(plots: PlotGrid[], bridgeOpen: () => boolean = () => false): Solid {
   const find = makeFindBlock(plots);
   const blocks = (x: number, y: number, z: number) => {
     const block = find(x, y, z);
@@ -64,7 +66,7 @@ export function makeSolid(plots: PlotGrid[]): Solid {
   };
   return (x, z) => {
     if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;
-    if (x >= RIVER.minX && x <= RIVER.maxX) return true;
+    if (x >= RIVER.minX) return !bridgeOpen() || !(within({ x, z }, CROSSING) || within({ x, z }, FAR_BANK));
     if (within({ x, z }, BOOTH)) return true;
     return blocks(x, 0, z) || blocks(x, 1, z);
   };

@@ -102,6 +102,20 @@
           <button type="button" id="trade-close"><kbd>Esc</kbd> 마을로</button>
         </div>
       </section>
+      <section id="give" class="panel" role="dialog" aria-modal="true" aria-labelledby="give-title" tabindex="-1" hidden>
+        <h1 id="give-title">함께 짓는 다리</h1>
+        <p>우리 반이 블록을 모으면 다리가 완성되고, 강 건너 새 낚시터에 갈 수 있어요.</p>
+        <progress id="give-bar" aria-labelledby="give-total"></progress>
+        <p id="give-total"></p>
+        <p id="give-mine"></p>
+        <p id="give-status" role="status"></p>
+        <div class="buttons">
+          <button type="button" id="give-1">1개 보태기</button>
+          <button type="button" id="give-5">5개 보태기</button>
+          <button type="button" id="give-10" class="main"></button>
+          <button type="button" id="give-close"><kbd>Esc</kbd> 마을로</button>
+        </div>
+      </section>
       <section id="quiz" class="panel" role="dialog" aria-modal="true" aria-labelledby="quiz-unit" tabindex="-1" hidden>
         <h1 id="quiz-unit"></h1>
         <p id="quiz-text"></p>
@@ -125,6 +139,12 @@
         </div>
       </section>
     </main>
+    <div role="status">
+      <div id="cheer" hidden>
+        <strong>우리 반이 다리를 완성했어요!</strong>
+        <span>모두 함께 해냈어요. 이제 강 건너 새 낚시터에 갈 수 있어요.</span>
+      </div>
+    </div>
     <div id="retrying" class="bar" role="status" hidden>다시 연결하고 있어요</div>
     <script type="module" src="/src/client/game.ts"></script>
   </body>

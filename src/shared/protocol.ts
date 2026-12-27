@@ -1,4 +1,5 @@
-import { FISH } from './constants';
+import type { Bridge } from './bridge';
+import { FISH, GIVE_PER_OPENING } from './constants';
 import type { Mover } from './movement';
 import { inside, LAST_BLOCK, type Block } from './plotGrid';
 
@@ -21,6 +22,8 @@ export type ClientMessage =
   | { t: 'hook'; n: number }
   /** 물고기 한 마리를 색 블록으로 바꾼다. null이면 모두 */
   | { t: 'trade'; n: number; fish: number | null }
+  /** 다리에 기본 블록을 보탠다 */
+  | { t: 'give'; n: number; blocks: number }
   | { t: 'answer'; id: number; attempt: number; text: string };
 
 /** 학생에게 보이는 문제. 정답과 풀이는 담지 않는다. */
@@ -44,8 +47,10 @@ export type Result = { id: number; attempt: number } & (
   | { kind: 'form' | 'reduce' }
 );
 
-/** 가진 것. fish는 물고기 번호마다의 마릿수 */
-export type Stock = { blocks: number; bait: number; colors: number; fish: number[] };
+/** 가진 것. fish는 물고기 번호마다의 마릿수, gifts는 이번에 다리에 더 보탤 수 있는 수 */
+export type Stock = { blocks: number; bait: number; colors: number; fish: number[]; gifts: number };
+/** limit: 이번 몫을 다 냄, done: 이미 완성됨 */
+export type GiveRefusal = 'place' | 'stock' | 'limit' | 'done' | 'save';
 /** bait: 미끼 없음, place: 낚시터가 아님, early·late: 놓침, save: 저장하지 못함 */
 export type FishingMiss = 'bait' | 'place' | 'early' | 'late' | 'save';
 export type BuiltCell = [plot: number, x: number, y: number, z: number, block: Block];
@@ -53,7 +58,7 @@ export type BuiltCell = [plot: number, x: number, y: number, z: number, block: B
 export type Refusal = 'stock' | 'person' | 'busy' | 'save' | 'other';
 export type ByeReason = 'closed' | 'replaced' | 'login';
 export type ServerMessage =
-  | { t: 'welcome'; you: number; people: Person[]; plots: PlotSign[]; houses: string[] }
+  | { t: 'welcome'; you: number; people: Person[]; plots: PlotSign[]; houses: string[]; bridge: Bridge }
   | { t: 'joined'; person: Person }
   | { t: 'left'; id: number }
   | { t: 'moves'; moves: Move[] }
@@ -73,7 +78,10 @@ export type ServerMessage =
   | { t: 'fished'; n: number; fish: number }
   | { t: 'fished'; n: number; fish: null; why: FishingMiss }
   /** 받은 색 블록 수. 0이면 바꾸지 못했다. */
-  | { t: 'traded'; n: number; colors: number; why?: 'place' | 'none' | 'save' };
+  | { t: 'traded'; n: number; colors: number; why?: 'place' | 'none' | 'save' }
+  | { t: 'bridge'; bridge: Bridge }
+  /** 보탠 블록 수. 0이면 보태지 못했다. */
+  | { t: 'gave'; n: number; blocks: number; why?: GiveRefusal };
 
 export const PHRASES = [
   '안녕!',
@@ -118,6 +126,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const { n, fish } = m;
       const known = fish === null || (Number.isInteger(fish) && (fish as number) >= 0 && (fish as number) < FISH.length);
       return Number.isInteger(n) && known ? { t: 'trade', n: n as number, fish: fish as number | null } : null;
+    }
+    case 'give': {
+      const { n, blocks } = m;
+      return Number.isInteger(n) && Number.isInteger(blocks) && (blocks as number) >= 1 && (blocks as number) <= GIVE_PER_OPENING
+        ? { t: 'give', n: n as number, blocks: blocks as number }
+        : null;
     }
     case 'home':
       return { t: 'home' };

@@ -1,4 +1,4 @@
-import { canFish } from '../shared/fishing';
+import { fishingSpot } from '../shared/fishing';
 import { FISH } from '../shared/constants';
 import type { ClientMessage, FishingMiss, ServerMessage } from '../shared/protocol';
 import type { Village } from './villageScene';
@@ -36,7 +36,7 @@ export class Angler {
 
   /** 할 수 있는 일을 알리는 말. 낚시터가 아니면 null */
   get prompt(): string | null {
-    if (this.state === 'idle') return canFish(this.village.player) ? '낚싯줄 던지기' : null;
+    if (this.state === 'idle') return fishingSpot(this.village.player) ? '낚싯줄 던지기' : null;
     return this.state === 'wait' ? '찌가 가라앉을 때까지 기다려요' : '지금이에요! 당기기';
   }
 
@@ -61,7 +61,7 @@ export class Angler {
     if (this.state === 'idle') {
       if (this.bait < 1) return this.notify(MISSES.bait);
       const { x, z } = this.village.player;
-      this.village.player = { x, z, heading: EAST };
+      this.village.player = { x, z, heading: fishingSpot({ x, z }) === 'far' ? -EAST : EAST };
       this.from = { x, z };
       this.castAt = now;
       this.enter('wait');
