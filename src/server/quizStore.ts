@@ -1,11 +1,12 @@
 import { REWARD_BAIT, REWARD_BLOCKS, START_BAIT, START_BLOCKS } from '../shared/constants';
 import type { ProblemView, Result } from '../shared/protocol';
-import { makeBasic } from './quiz/basic';
+import { MAX_PROBLEMS, type QuizChoice, type Results } from '../shared/staff';
+import { KEYS, makeBasic, unitOf } from './quiz/basic';
 import { makeDice, type Problem } from './quiz/problem';
 import { answer, ask, NEW_QUIZ, type Origin, type QuizState, type Source } from './quiz/quiz';
 
-/** 반의 문제 설정. units를 비우면 모든 단원에서 낸다. */
-export type QuizSetup = { source: 'mix' | 'basic' | 'teacher'; units?: string[]; problems?: Problem[] };
+/** 반을 만들 때의 문제 설정 */
+export type QuizSetup = { source: QuizChoice['source']; units?: string[]; problems?: Problem[] };
 
 const dice = makeDice(Math.random);
 
@@ -32,8 +33,74 @@ export class QuizStore {
   }
 
   configure({ source, units = [], problems = [] }: QuizSetup): void {
+    this.choose({ source, units });
+    for (const p of problems) this.save(p);
+  }
+
+  choice(): QuizChoice {
+    const { source, units } = this.sql.exec<{ source: QuizChoice['source']; units: string }>('SELECT source, units FROM quiz_setup').one();
+    return { source, units: JSON.parse(units) };
+  }
+
+  choose({ source, units }: QuizChoice): void {
     this.sql.exec('UPDATE quiz_setup SET source = ?, units = ?', source, JSON.stringify(units));
-    for (const p of problems) this.sql.exec('INSERT INTO problems (data) VALUES (?)', JSON.stringify(p));
+  }
+
+  problems(): { id: number; problem: Problem }[] {
+    return this.sql
+      .exec<{ id: number; data: string }>('SELECT id, data FROM problems ORDER BY id')
+      .toArray()
+      .map(({ id, data }) => ({ id, problem: JSON.parse(data) }));
+  }
+
+  /** id를 주면 그 문제를 고친다. 지금 풀고 있는 아이는 고치기 전 문제를 마저 푼다. */
+  save(problem: Problem, id?: number): 'ok' | 'full' | 'missing' {
+    const data = JSON.stringify(problem);
+    if (id !== undefined)
+      return this.sql.exec('UPDATE problems SET data = ? WHERE id = ? RETURNING 1', data, id).toArray().length ? 'ok' : 'missing';
+    if (this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM problems').one().n >= MAX_PROBLEMS) return 'full';
+    // 지운 문제의 번호를 다시 쓰면 새 문제가 이미 푼 것으로 보인다
+    this.sql.exec(
+      `INSERT INTO problems (id, data) VALUES (1 + MAX(
+        (SELECT COALESCE(MAX(id), 0) FROM problems),
+        (SELECT COALESCE(MAX(CAST(key AS INTEGER)), 0) FROM finished WHERE kind = 'teacher')), ?)`,
+      data,
+    );
+    return 'ok';
+  }
+
+  drop(id: number): void {
+    this.sql.exec('DELETE FROM problems WHERE id = ?', id);
+  }
+
+  /** since부터의 풀이 기록 */
+  results(since: number): Results {
+    const students = this.sql
+      .exec<Results['students'][number]>(
+        `SELECT s.name, COALESCE(SUM(f.solved), 0) AS solved, COUNT(f.at) - COALESCE(SUM(f.solved), 0) AS failed
+          FROM students s LEFT JOIN finished f ON f.student = s.id AND f.at >= ? GROUP BY s.id ORDER BY s.id`,
+        since,
+      )
+      .toArray();
+    const missed = this.sql
+      .exec<{ kind: string; key: string; tried: number; wrongs: number; data: string | null }>(
+        `SELECT f.kind, f.key, COUNT(*) AS tried, SUM(f.wrongs) AS wrongs, p.data
+          FROM finished f LEFT JOIN problems p ON f.kind = 'teacher' AND p.id = CAST(f.key AS INTEGER)
+          WHERE f.at >= ? GROUP BY f.kind, f.key HAVING SUM(f.wrongs) > 0 ORDER BY wrongs DESC, tried LIMIT 10`,
+        since,
+      )
+      .toArray();
+    return {
+      students,
+      missed: missed.map(({ kind, key, tried, wrongs, data }) => ({
+        tried, wrongs,
+        ...(kind === 'teacher'
+          ? { unit: '선생님 문제', example: data ? (JSON.parse(data) as Problem).text : '(지운 문제)' }
+          : KEYS.includes(key)
+            ? { unit: unitOf(key).name, example: makeBasic(dice, { key }).problem.text }
+            : { unit: '기본 문제', example: '(없어진 문제)' }),
+      })),
+    };
   }
 
   ask(student: number, now: number): ProblemView {

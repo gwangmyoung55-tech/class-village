@@ -5,6 +5,7 @@ import { PHRASES, type ByeReason, type ClientMessage, type ServerMessage } from 
 import { Angler } from './angler';
 import { BridgePanel } from './bridgePanel';
 import { Builder } from './builder';
+import { ClosingClock } from './closing';
 import { Connection } from './connection';
 import './game.css';
 import { Keyboard } from './keyboard';
@@ -74,6 +75,7 @@ function start(): void {
   const trade = new TradePanel(village, act);
   const giving = new BridgePanel(village, act);
   let bridge: Bridge | undefined;
+  const clock = new ClosingClock();
   let cheerSoon = false;
   let cheerTimer: ReturnType<typeof setTimeout> | undefined;
   const builder = new Builder(village, act, notify, isPlaying, actHere);
@@ -164,6 +166,7 @@ function start(): void {
     giving.close();
     bridge = undefined;
     hideCheer();
+    clock.clear();
     builder.reset();
     el('retrying').hidden = true;
     const saved = sessionStorage.getItem(SAVED);
@@ -188,6 +191,7 @@ function start(): void {
         trade.resume();
         giving.resume();
         setBridge(m.bridge);
+        clock.set(m.closesIn, now);
         builder.welcome(me.id, m.houses);
         village.restart(me);
         sent = village.player;
@@ -220,6 +224,12 @@ function start(): void {
         return angler.receive(m);
       case 'traded':
         return trade.receive(m);
+      case 'time':
+        return clock.set(m.closesIn, now);
+      case 'signs':
+        return village.setSigns(m.plots);
+      case 'house':
+        return builder.replace(m.plot, m.house);
       case 'bridge':
         return setBridge(m.bridge);
       case 'gave':
@@ -244,6 +254,7 @@ function start(): void {
     giving.close();
     bridge = undefined;
     hideCheer();
+    clock.clear();
     builder.reset();
     sessionStorage.removeItem(SAVED);
     remote.reset([], 0);
@@ -277,6 +288,10 @@ function start(): void {
     builder.update(now);
     showActivity();
     if (cheerSoon && playing) cheer();
+    const { chip, warning } = clock.read(now);
+    el('closing').hidden = !chip;
+    if (chip && el('closing').textContent !== chip) el('closing').textContent = chip;
+    if (warning) notify(warning);
     village.render();
     el('count').textContent = `지금 ${others.length + 1}명`;
 

@@ -6,7 +6,17 @@
   "workers_dev": true,
   "preview_urls": false,
   // 인터넷 주소 하나에서 1분에 600번까지
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "5201", "simple": { "limit": 600, "period": 60 } }],
-  "durable_objects": { "bindings": [{ "name": "CLASSES", "class_name": "ClassObject" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ClassObject"] }]
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "5201", "simple": { "limit": 600, "period": 60 } },
+    // 선생님·운영자 로그인은 1분에 60번까지
+    { "name": "LOGIN_LIMIT", "namespace_id": "5202", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "durable_objects": { "bindings": [
+    { "name": "CLASSES", "class_name": "ClassObject" },
+    { "name": "STAFF", "class_name": "StaffObject" }
+  ] },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ClassObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["StaffObject"] }
+  ]
 }

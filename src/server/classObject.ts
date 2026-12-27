@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { HAIRS, SHIRTS } from '../shared/looks';
+import { EXTEND_MINUTES, type ClassCommand, type ClassView, type CommandDone, type Pin, type Results } from '../shared/staff';
 import { canGive } from '../shared/bridge';
 import { overlaps, REACH } from '../shared/build';
 import { canTrade, fishingSpot, pickFish } from '../shared/fishing';
@@ -10,13 +10,15 @@ import {
   type ServerMessage,
 } from '../shared/protocol';
 import { Room } from '../shared/room';
-import { makeSolid, plotFront, plotOrigin, SPAWN } from '../shared/village';
+import { makeSolid, plotFront, plotOrigin } from '../shared/village';
 import { BridgeStore } from './bridgeStore';
 import { Fishing } from './fishing';
 import { HouseStore } from './houseStore';
-import { LoginLimit } from './loginLimit';
-import { hashPin, samePin } from './pin';
+import { PasswordGate, type LockedRow } from './passwordGate';
+import { samePin } from './pin';
 import { QuizStore, type QuizSetup } from './quizStore';
+import { Roster } from './roster';
+import { newToken, randomPin, seal, sha256 } from './secret';
 import { StockStore } from './stockStore';
 
 export type NewClass = {
@@ -30,11 +32,8 @@ export type ClassInfo = { name: string; open: boolean; students: string[] };
 export type EnterRequest = { name: string; pin: string; look?: Look; device?: string };
 export type EnterResult = { token: string } | { error: 'none' | 'closed' | 'wrong' | 'locked' };
 
-type LimitRow = { id: number; fails: number; locked_until: number | null };
-type StudentRow = LimitRow & {
+type StudentRow = LockedRow & {
   name: string;
-  salt: ArrayBuffer;
-  pin: ArrayBuffer;
   hair: number;
   shirt: number;
   x: number;
@@ -54,7 +53,9 @@ const SEND_EVERY_MS = 100;
 const ABUSE_PER_SECOND = 600;
 const SILENT_MS = 30_000;
 const SWEEP_EVERY_MS = 5_000;
-const DEVICES_PER_STUDENT = 5;
+const MINUTE = 60_000;
+/** 연장을 되풀이해도 이보다 오래 열어 둘 수 없다 */
+const LONGEST_MS = 6 * 60 * MINUTE;
 
 /** 반 하나. 학생 번호(0~29)가 곧 집터 번호다. */
 export class ClassObject extends DurableObject {
@@ -64,6 +65,8 @@ export class ClassObject extends DurableObject {
   private readonly fishing = new Fishing();
   private readonly houses = new HouseStore(this.ctx.storage);
   private readonly bridge = new BridgeStore(this.ctx.storage);
+  private readonly roster = new Roster(this.ctx.storage);
+  private readonly gate = new PasswordGate(this.sql, 'students', 'student');
   private readonly solid = makeSolid(this.houses.plots, () => this.bridge.open);
   private readonly room = new Room(this.solid);
   /** 아직 알리지 않은 바뀐 칸 */
@@ -77,12 +80,7 @@ export class ClassObject extends DurableObject {
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env as never);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    if (this.exists()) {
-      this.quiz.prepare();
-      this.stocks.prepare();
-      this.bridge.prepare();
-      this.houses.prepare();
-    }
+    if (this.exists()) this.prepare();
     // 쉬었다 깨어났으면 이어져 있는 사람들로 방을 되살린다
     for (const ws of ctx.getWebSockets()) {
       const { person } = tagOf(ws);
@@ -90,15 +88,20 @@ export class ClassObject extends DurableObject {
     }
   }
 
+  /** 표를 갖춘다. 전에 만든 반이면 그 뒤에 생긴 표와 칸을 더한다. */
+  private prepare(): void {
+    this.quiz.prepare();
+    this.stocks.prepare();
+    this.bridge.prepare();
+    this.houses.prepare();
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('info') WHERE name = 'opened_at'").toArray().length)
+      this.sql.exec('ALTER TABLE info ADD COLUMN opened_at INTEGER NOT NULL DEFAULT 0');
+  }
+
   /** 같은 코드의 반이 이미 있으면 false */
   async create({ name, students, openMinutes, quiz }: NewClass): Promise<boolean> {
     if (this.exists()) return false;
-    const rows = await Promise.all(
-      students.map(async (s) => {
-        const salt = crypto.getRandomValues(new Uint8Array(16));
-        return { name: s.name, salt, pin: await hashPin(s.pin, salt) };
-      }),
-    );
+    const rows = await sealAll(students);
     if (this.exists()) return false;
     const openUntil = Date.now() + openMinutes * 60_000;
     this.sql.exec(`
@@ -109,34 +112,21 @@ export class ClassObject extends DurableObject {
         x REAL NOT NULL, z REAL NOT NULL, heading REAL NOT NULL,
         fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER
       );
-      CREATE TABLE devices (
-        student INTEGER NOT NULL, hash TEXT NOT NULL,
-        fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER,
-        UNIQUE (student, hash)
-      );
+      ${PasswordGate.DEVICES('student')}
       CREATE TABLE tokens (hash TEXT PRIMARY KEY, student INTEGER NOT NULL);
     `);
     this.sql.exec('INSERT INTO info VALUES (?, ?)', name, openUntil);
-    rows.forEach((s, id) =>
-      this.sql.exec(
-        'INSERT INTO students (id, name, salt, pin, hair, shirt, x, z, heading) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
-        id, s.name, s.salt, s.pin, id % HAIRS.length, id % SHIRTS.length, SPAWN.x, SPAWN.z,
-      ),
-    );
-    this.quiz.prepare();
-    this.stocks.prepare();
-    this.bridge.prepare();
-    this.houses.prepare();
+    this.prepare();
+    this.roster.add(rows);
     if (quiz) this.quiz.configure(quiz);
-    await this.ctx.storage.setAlarm(openUntil);
+    if (openMinutes) await this.ctx.storage.setAlarm(openUntil);
     return true;
   }
 
   describe(): ClassInfo | null {
     if (!this.exists()) return null;
     const { name } = this.sql.exec<{ name: string }>('SELECT name FROM info').one();
-    const students = this.sql.exec<{ name: string }>('SELECT name FROM students ORDER BY id').toArray();
-    return { name, open: this.isOpen(), students: students.map((s) => s.name) };
+    return { name, open: this.isOpen(), students: this.roster.signs().map((s) => s.name) };
   }
 
   async enter({ name, pin, look, device }: EnterRequest): Promise<EnterResult> {
@@ -146,27 +136,17 @@ export class ClassObject extends DurableObject {
     const [student] = this.sql.exec<StudentRow>('SELECT * FROM students WHERE name = ?', name).toArray();
     if (!student) return { error: 'wrong' };
 
-    // 전에 들어왔던 기기는 따로 센다. 친구가 다른 기기에서 일부러 틀려도 잠기지 않는다.
-    const [known] = this.sql
-      .exec<LimitRow>('SELECT rowid AS id, fails, locked_until FROM devices WHERE student = ? AND hash = ?', student.id, deviceHash)
-      .toArray();
-    const row = known ?? student;
-    const save = (l: LoginLimit) => this.saveLimit(known ? 'devices' : 'students', row.id, l);
-    const limit = new LoginLimit({ fails: row.fails, lockedUntil: row.locked_until });
-    if (limit.lockedUntil(Date.now()) !== null) return { error: 'locked' };
-    // 확인하는 동안 한꺼번에 들어온 다른 시도도 세도록, 먼저 틀린 것으로 적어 둔다
-    limit.fail(Date.now());
-    save(limit);
-    if (!samePin(await hashPin(pin, new Uint8Array(student.salt)), new Uint8Array(student.pin)))
-      return { error: 'wrong' };
-    limit.ok();
-    save(limit);
+    const verdict = await this.gate.check(student, pin, deviceHash);
+    if (verdict !== 'ok') return { error: verdict };
+    const token = newToken();
+    const hash = await sha256(token);
+    // 확인하는 동안 선생님이 비밀번호를 새로 정하거나 내보냈을 수 있다
+    const [now] = this.sql.exec<StudentRow>('SELECT * FROM students WHERE id = ? AND name = ?', student.id, name).toArray();
+    if (!now || !samePin(new Uint8Array(now.pin), new Uint8Array(student.pin))) return { error: 'wrong' };
     if (!this.isOpen()) return { error: 'closed' };
 
     if (look) this.sql.exec('UPDATE students SET hair = ?, shirt = ? WHERE id = ?', look.hair, look.shirt, student.id);
-    const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
-    const hash = await sha256(token);
-    if (deviceHash) this.remember(student.id, deviceHash);
+    if (deviceHash) this.gate.remember(student.id, deviceHash);
     this.sql.exec('DELETE FROM tokens WHERE student = ?', student.id);
     this.sql.exec('INSERT INTO tokens VALUES (?, ?)', hash, student.id);
     return { token };
@@ -184,8 +164,163 @@ export class ClassObject extends DurableObject {
       await this.ctx.storage.setAlarm(this.openUntil());
       return;
     }
+    this.sendHome();
+  }
+
+  /** 모두 내보낸다. 자리는 떠날 때 저장된다. */
+  private sendHome(): void {
+    if (!this.exists()) return;
     this.sql.exec('DELETE FROM tokens');
     for (const ws of this.ctx.getWebSockets()) this.dismiss(ws, 'closed');
+  }
+
+  // 선생님. 이 반의 주인인지는 부르기 전에 StaffObject에서 확인한다.
+
+  view(): ClassView | null {
+    if (!this.exists()) return null;
+    const { name } = this.sql.exec<{ name: string }>('SELECT name FROM info').one();
+    return {
+      name,
+      closesIn: this.isOpen() ? this.openUntil() - Date.now() : null,
+      students: this.roster.signs().map(({ index: id, name }) => ({
+        id, name, online: this.room.get(id) !== undefined, locked: this.houses.locked.has(id), house: this.houses.plots[id].encode(),
+      })),
+      bridge: this.bridge.read(),
+      quiz: this.quiz.choice(),
+      problems: this.quiz.problems(),
+    };
+  }
+
+  /** all이 아니면 마지막으로 연 뒤의 기록만 */
+  results(all: boolean): Results {
+    if (!this.exists()) return { students: [], missed: [] };
+    return this.quiz.results(all ? 0 : this.sql.exec<{ t: number }>('SELECT opened_at AS t FROM info').one().t);
+  }
+
+  async command(c: ClassCommand): Promise<CommandDone> {
+    if (!this.exists()) return { error: 'none' };
+    let pins: Pin[] | undefined;
+    if ('id' in c && c.do !== 'saveProblem' && c.do !== 'removeProblem' && !this.roster.has(c.id!)) return { error: 'missing' };
+    switch (c.do) {
+      case 'open':
+        await this.open(c.minutes);
+        break;
+      case 'extend':
+        if (!this.isOpen()) return { error: 'closed' };
+        await this.keepOpenUntil(Math.min(this.openUntil() + EXTEND_MINUTES * MINUTE, Date.now() + LONGEST_MS));
+        break;
+      case 'close':
+        this.sql.exec('UPDATE info SET open_until = MIN(open_until, ?)', Date.now());
+        this.sendHome();
+        break;
+      case 'rename':
+        this.sql.exec('UPDATE info SET name = ?', c.name);
+        break;
+      case 'addStudents': {
+        const refusal = this.roster.refusal(c.names);
+        if (refusal) return { error: refusal };
+        pins = c.names.map((name) => ({ name, pin: randomPin() }));
+        const rows = await sealAll(pins);
+        // 그사이 다른 창에서 학생을 넣었을 수 있다
+        const late = this.exists() ? this.roster.refusal(c.names) : 'none';
+        if (late) return { error: late };
+        this.roster.add(rows);
+        this.broadcast({ t: 'signs', plots: this.roster.signs() });
+        break;
+      }
+      case 'renameStudent':
+        if (this.roster.nameOf(c.id) === c.name) break;
+        if (this.roster.refusal([c.name]) === 'name') return { error: 'name' };
+        this.roster.rename(c.id, c.name);
+        // 이유 없이 끊으면 기기가 곧바로 다시 이어져 새 별명을 받는다
+        for (const ws of this.socketsOf(c.id)) this.dismiss(ws);
+        this.broadcast({ t: 'signs', plots: this.roster.signs() });
+        break;
+      case 'resetPin': {
+        const name = this.roster.nameOf(c.id)!;
+        pins = [{ name, pin: randomPin() }];
+        const sealed = await seal(pins[0].pin);
+        if (!this.exists() || this.roster.nameOf(c.id) !== name) return { error: 'missing' };
+        this.gate.reset(c.id, sealed);
+        this.signOut(c.id);
+        break;
+      }
+      case 'removeStudent':
+        this.signOut(c.id);
+        this.roster.remove(c.id);
+        this.houses.clear(c.id);
+        this.showHouse(c.id);
+        this.broadcast({ t: 'signs', plots: this.roster.signs() });
+        break;
+      case 'restorePlot':
+        this.houses.restore(c.id);
+        this.showHouse(c.id);
+        for (const ws of this.socketsOf(c.id)) send(ws, { t: 'stock', ...this.stocks.read(c.id) });
+        break;
+      case 'lockPlot':
+        this.houses.lock(c.id, c.locked);
+        break;
+      case 'setQuiz':
+        this.quiz.choose(c.quiz);
+        break;
+      case 'saveProblem': {
+        const saved = this.quiz.save(c.problem, c.id);
+        if (saved !== 'ok') return { error: saved };
+        break;
+      }
+      case 'removeProblem':
+        this.quiz.drop(c.id);
+        break;
+    }
+    return { view: this.view()!, ...(pins && { pins }) };
+  }
+
+  /** 반을 지운다. 되돌릴 수 없다. */
+  async wipe(): Promise<void> {
+    this.sendHome();
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  /** 이미 열려 있으면 그대로 둔다. */
+  private async open(minutes: number): Promise<void> {
+    if (this.isOpen()) return;
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.bridge.nextOpening();
+      this.houses.remember();
+      this.sql.exec('UPDATE info SET opened_at = ?', now);
+    });
+    await this.keepOpenUntil(now + minutes * MINUTE);
+  }
+
+  private async keepOpenUntil(time: number): Promise<void> {
+    this.sql.exec('UPDATE info SET open_until = ?', time);
+    this.broadcast({ t: 'time', closesIn: time - Date.now() });
+    await this.ctx.storage.setAlarm(time);
+  }
+
+  private socketsOf(id: number): WebSocket[] {
+    return this.ctx.getWebSockets().filter((ws) => tagOf(ws).person?.id === id);
+  }
+
+  /** 그 아이를 내보내고 다시 비밀번호를 적게 한다. */
+  private signOut(id: number): void {
+    this.sql.exec('DELETE FROM tokens WHERE student = ?', id);
+    for (const ws of this.socketsOf(id)) this.dismiss(ws, 'login');
+  }
+
+  /** 통째로 바뀐 집을 모두에게 알리고, 갑자기 생긴 벽에 낀 아이를 꺼낸다. */
+  private showHouse(plot: number): void {
+    this.built = this.built.filter(([changed]) => changed !== plot);
+    this.broadcast({ t: 'house', plot, house: this.houses.plots[plot].encode() });
+    for (const { id, x, z } of this.room.people()) {
+      if (!blocked(x, z, this.solid)) continue;
+      const front = plotFront(id);
+      this.room.put(id, front);
+      for (const ws of this.socketsOf(id)) send(ws, { t: 'fix', ...front });
+      this.sendSoon();
+    }
   }
 
   /** 실시간 연결을 연다. 누구인지는 연결 뒤 hello로 밝힌다. */
@@ -272,10 +407,9 @@ export class ClassObject extends DurableObject {
     this.broadcast({ t: 'joined', person });
     this.room.join(person, Date.now());
     setTag(ws, { person, since: Date.now() });
-    const plots = this.sql.exec<{ index: number; name: string }>('SELECT id AS "index", name FROM students ORDER BY id');
     send(ws, {
-      t: 'welcome', you: person.id, people: this.room.people(), plots: plots.toArray(), houses: this.houses.encoded(),
-      bridge: this.bridge.read(),
+      t: 'welcome', you: person.id, people: this.room.people(), plots: this.roster.signs(), houses: this.houses.encoded(),
+      bridge: this.bridge.read(), closesIn: this.openUntil() - Date.now(),
     });
     send(ws, { t: 'stock', ...this.stocks.read(person.id) });
   }
@@ -426,22 +560,12 @@ export class ClassObject extends DurableObject {
   }
 
   private openUntil(): number {
-    return this.sql.exec<{ t: number }>('SELECT open_until AS t FROM info').one().t;
-  }
-
-  private saveLimit(table: 'students' | 'devices', id: number, { state }: LoginLimit): void {
-    this.sql.exec(`UPDATE ${table} SET fails = ?, locked_until = ? WHERE rowid = ?`, state.fails, state.lockedUntil, id);
-  }
-
-  private remember(student: number, device: string): void {
-    this.sql.exec('INSERT OR IGNORE INTO devices (student, hash) VALUES (?, ?)', student, device);
-    this.sql.exec(
-      `DELETE FROM devices WHERE student = ?1 AND rowid NOT IN
-        (SELECT rowid FROM devices WHERE student = ?1 ORDER BY rowid DESC LIMIT ?2)`,
-      student, DEVICES_PER_STUDENT,
-    );
+    return this.exists() ? this.sql.exec<{ t: number }>('SELECT open_until AS t FROM info').one().t : 0;
   }
 }
+
+/** 비밀번호를 저장할 꼴로 바꾼다. */
+const sealAll = (students: Pin[]) => Promise.all(students.map(async ({ name, pin }) => ({ name, ...(await seal(pin)) })));
 
 /** 저장하지 못하면(하루 한도를 다 쓰는 등) undefined */
 function attempt<T>(save: () => T): T | undefined {
@@ -470,13 +594,4 @@ function sendText(ws: WebSocket, text: string): void {
   } catch {
     // 막 끊긴 연결. 곧 webSocketClose가 불린다.
   }
-}
-
-function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
-}
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return base64Url(new Uint8Array(digest));
 }

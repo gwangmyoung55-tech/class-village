@@ -23,7 +23,6 @@ const COLORS: Kind[] = [
   [Block.Purple, '보라'],
   [Block.Pink, '분홍'],
 ];
-/** 집터에서 이만큼 가까우면 짓기 막대가 보인다 */
 /** 누르고 있을 때 가장 빠르게 이어 놓는 간격 */
 const HOLD_EVERY_MS = 60;
 
@@ -107,11 +106,18 @@ export class Builder {
       if (i >= 0) this.pending.splice(i, 1);
       this.apply([this.me, m.x, m.y, m.z, m.block]);
       this.showStock();
+      if (m.reason === 'locked') this.notify('선생님이 우리 집터를 잠갔어요. 지금은 지을 수 없어요');
       if (m.reason === 'person') this.notify('친구가 서 있어서 놓을 수 없어요');
       if (m.reason === 'stock') this.notifyEmpty();
       if (m.reason === 'busy') this.notify('너무 빨라요. 잠깐 쉬었다가 해 보세요');
       if (m.reason === 'save') this.notify('저장하지 못했어요. 선생님께 알려 주세요');
     }
+  }
+
+  /** 선생님이 집을 통째로 바꿨다. 앞서 놓은 칸의 답도 모두 이 안에 들어 있거나 곧 다시 온다. */
+  replace(plot: number, house: string): void {
+    if (plot === this.me) this.lastCell = undefined;
+    this.village.setHouse(plot, house);
   }
 
   /** 프레임마다 걷기 뒤에 부른다. */

@@ -38,6 +38,12 @@ export class PlotGrid {
     return this.cells.reduce((n, b) => n + (b === Block.Empty ? 0 : 1), 0);
   }
 
+  /** 기본 블록과 색 블록의 수 */
+  tally(): { blocks: number; colors: number } {
+    const colors = this.cells.reduce((n, b) => n + (isColor(b) ? 1 : 0), 0);
+    return { blocks: this.count() - colors, colors };
+  }
+
   /** 이어진 같은 칸을 '몇 개(36진수) + 블록(A가 빈 칸)'으로 묶은 글. 끝의 빈 칸은 적지 않는다. */
   encode(): string {
     let text = '';

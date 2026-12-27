@@ -41,6 +41,7 @@ export type Village = {
   showPhrase(id: number, text: string): void;
   /** 서버가 보낸 모든 집. 집터 번호 순서 */
   setHouses(houses: string[]): void;
+  setHouse(plot: number, house: string): void;
   setBlock(plot: number, x: number, y: number, z: number, block: Block): void;
   house(plot: number): PlotGrid;
   /** 내 집터에서 반짝일 칸 */
@@ -245,11 +246,13 @@ export function createVillage(
     },
 
     setHouses(next) {
-      next.forEach((text, i) => {
-        if (plots[i].encode() === text) return;
-        plots[i].load(text);
-        dirty.add(i);
-      });
+      next.forEach((text, i) => village.setHouse(i, text));
+    },
+
+    setHouse(i, text) {
+      if (plots[i].encode() === text) return;
+      plots[i].load(text);
+      dirty.add(i);
     },
 
     setBlock(plot, x, y, z, block) {

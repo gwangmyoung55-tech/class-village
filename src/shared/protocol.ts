@@ -54,11 +54,17 @@ export type GiveRefusal = 'place' | 'stock' | 'limit' | 'done' | 'save';
 /** bait: 미끼 없음, place: 낚시터가 아님, early·late: 놓침, save: 저장하지 못함 */
 export type FishingMiss = 'bait' | 'place' | 'early' | 'late' | 'save';
 export type BuiltCell = [plot: number, x: number, y: number, z: number, block: Block];
-/** person: 다른 아이가 서 있음, busy: 너무 빠름, save: 저장하지 못함, other: 알릴 까닭이 없는 어긋남 */
-export type Refusal = 'stock' | 'person' | 'busy' | 'save' | 'other';
+/** locked: 선생님이 집터를 잠금, person: 다른 아이가 서 있음, busy: 너무 빠름, save: 저장하지 못함, other: 알릴 까닭이 없는 어긋남 */
+export type Refusal = 'locked' | 'stock' | 'person' | 'busy' | 'save' | 'other';
 export type ByeReason = 'closed' | 'replaced' | 'login';
 export type ServerMessage =
-  | { t: 'welcome'; you: number; people: Person[]; plots: PlotSign[]; houses: string[]; bridge: Bridge }
+  | { t: 'welcome'; you: number; people: Person[]; plots: PlotSign[]; houses: string[]; bridge: Bridge; closesIn: number }
+  /** 마을이 닫힐 때까지 남은 시간이 바뀌었다 */
+  | { t: 'time'; closesIn: number }
+  /** 학생이 늘거나 줄었다 */
+  | { t: 'signs'; plots: PlotSign[] }
+  /** 선생님이 집터를 되돌리거나 비웠다 */
+  | { t: 'house'; plot: number; house: string }
   | { t: 'joined'; person: Person }
   | { t: 'left'; id: number }
   | { t: 'moves'; moves: Move[] }

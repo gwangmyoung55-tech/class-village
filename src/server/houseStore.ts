@@ -10,6 +10,7 @@ export class HouseStore {
   /** 학생 번호가 곧 집터 번호다. 서버가 깨어 있는 동안에는 여기 있는 것을 본다. */
   readonly plots = Array.from({ length: MAX_STUDENTS }, () => new PlotGrid());
 
+  readonly locked = new Set<number>();
   private readonly pace = new Map<number, { left: number; at: number }>();
 
   constructor(private readonly storage: DurableObjectStorage) {}
@@ -20,9 +21,51 @@ export class HouseStore {
 
   /** 표가 없으면 만들고, 저장된 집을 읽는다. */
   prepare(): void {
-    this.sql.exec('CREATE TABLE IF NOT EXISTS houses (student INTEGER PRIMARY KEY, data TEXT NOT NULL)');
+    // opened_houses는 마을을 열었을 때의 집, locks는 선생님이 잠근 집터
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS houses (student INTEGER PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS opened_houses (student INTEGER PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS locks (student INTEGER PRIMARY KEY);
+    `);
     for (const { student, data } of this.sql.exec<{ student: number; data: string }>('SELECT student, data FROM houses'))
       this.plots[student].load(data);
+    for (const { student } of this.sql.exec<{ student: number }>('SELECT student FROM locks')) this.locked.add(student);
+  }
+
+  /** 마을을 열 때 지금 집을 적어 둔다. */
+  remember(): void {
+    this.sql.exec('DELETE FROM opened_houses');
+    this.sql.exec('INSERT INTO opened_houses SELECT student, data FROM houses');
+  }
+
+  /** 마을을 열었을 때의 집으로 되돌린다. 그동안 쓴 블록은 돌려주고, 그동안 부순 블록은 거둔다. */
+  restore(student: number): void {
+    const [saved] = this.sql.exec<{ data: string }>('SELECT data FROM opened_houses WHERE student = ?', student).toArray();
+    const before = new PlotGrid();
+    before.load(saved?.data ?? '');
+    const old = before.tally();
+    const now = this.plots[student].tally();
+    this.storage.transactionSync(() => {
+      this.sql.exec(
+        'UPDATE stock SET blocks = MAX(0, blocks + ?), colors = MAX(0, colors + ?) WHERE student = ?',
+        now.blocks - old.blocks, now.colors - old.colors, student,
+      );
+      this.sql.exec('INSERT OR REPLACE INTO houses VALUES (?, ?)', student, before.encode());
+    });
+    this.plots[student].load(before.encode());
+  }
+
+  lock(student: number, locked: boolean): void {
+    this.sql.exec(locked ? 'INSERT OR IGNORE INTO locks VALUES (?)' : 'DELETE FROM locks WHERE student = ?', student);
+    if (locked) this.locked.add(student);
+    else this.locked.delete(student);
+  }
+
+  /** 학생이 반에서 나갔을 때 집터를 비운다. */
+  clear(student: number): void {
+    for (const table of ['houses', 'opened_houses', 'locks']) this.sql.exec(`DELETE FROM ${table} WHERE student = ?`, student);
+    this.plots[student].load('');
+    this.locked.delete(student);
   }
 
   encoded(): string[] {
@@ -30,8 +73,9 @@ export class HouseStore {
   }
 
   /** 칸을 바꾸고 재료를 셈한다. block이 빈 칸이면 부순다. */
-  build(student: number, x: number, y: number, z: number, block: Block, now: number): 'ok' | 'stock' | 'busy' | 'save' | 'other' {
+  build(student: number, x: number, y: number, z: number, block: Block, now: number): 'ok' | 'locked' | 'stock' | 'busy' | 'save' | 'other' {
     const plot = this.plots[student];
+    if (this.locked.has(student)) return 'locked';
     const placing = block !== Block.Empty;
     if (placing === (plot.get(x, y, z) !== Block.Empty)) return 'other';
     if (!this.takeTurn(student, now)) return 'busy';

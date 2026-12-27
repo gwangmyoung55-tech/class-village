@@ -34,6 +34,11 @@ export class BridgeStore {
       .one();
   }
 
+  /** 닫혔던 마을을 다시 열 때마다 부른다. 모두가 다시 보탤 수 있게 된다. */
+  nextOpening(): void {
+    this.storage.sql.exec('UPDATE info SET opening = opening + 1');
+  }
+
   /** 되는 만큼만 받고 받은 수를 돌려준다. */
   give(student: number, wanted: number): number | GiveRefusal {
     if (this.finished) return 'done';

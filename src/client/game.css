@@ -85,7 +85,8 @@ legend {
   pointer-events: auto;
 }
 #count,
-#stock {
+#stock,
+#closing {
   padding: 10px 18px;
   border-radius: 12px;
   background: #27314a;
@@ -126,4 +127,8 @@ kbd {
 #retrying {
   z-index: 1;
   top: 40%;
+}
+#closing {
+  background: #d0342c;
+  font-weight: 700;
 }
