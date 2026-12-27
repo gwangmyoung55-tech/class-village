@@ -1,4 +1,5 @@
 import { writeMath } from '../client/mathText';
+import { isNumber } from '../server/quiz/grade';
 import { UNITS } from '../shared/units';
 import { MAX_PROBLEMS, type ClassView, type Problem, type QuizChoice } from '../shared/staff';
 import { button, confirmed, field, h, openDialog, toast } from './dom';
@@ -79,7 +80,8 @@ function edit(run: Run, id?: number, old?: Problem): Promise<void> {
       };
     });
     const pick = h('input', { type: 'checkbox', checked: Boolean(old?.choices) });
-    const typed = h('div', {}, field('정답', answer, '분수는 3/4, 대분수는 1 3/4처럼 써요.'), field('답 칸 옆에 보일 단위 (없어도 돼요)', suffix),
+    const asText = h('p', { class: 'note' });
+    const typed = h('div', {}, field('정답', answer, '분수는 3/4, 대분수는 1 3/4처럼 써요.'), asText, field('답 칸 옆에 보일 단위 (없어도 돼요)', suffix),
       h('label', { class: 'check' }, reduced, '기약분수로 써야 맞아요'));
     const picked = h('fieldset', {}, h('legend', {}, '보기 (2~4개, 정답에 표시)'),
       ...choices.map((c) => h('div', { class: 'row' }, c.right, c.text)));
@@ -88,6 +90,9 @@ function edit(run: Run, id?: number, old?: Problem): Promise<void> {
     const update = () => {
       typed.hidden = pick.checked;
       picked.hidden = !pick.checked;
+      const word = answer.value.trim();
+      asText.hidden = !word || isNumber(word);
+      asText.textContent = `아이들이 '${word}'라고 똑같이 써야 맞아요.${/\d/.test(word) ? ' 단위는 정답에서 빼고 아래 칸에 적어 주세요.' : ''}`;
       writeMath(preview, text.value || '문제를 적으면 여기에 보여요.');
     };
     update();
@@ -112,7 +117,7 @@ function edit(run: Run, id?: number, old?: Problem): Promise<void> {
       problem.textContent = typeof made === 'string' ? made : '';
       if (typeof made === 'string') return;
       const saved = await run({ do: 'saveProblem', ...(id !== undefined && { id }), problem: made }, (code, message) => {
-        problem.textContent = code === 'bad' ? '정답을 채점할 수 없어요. 분수나 기약분수 표시를 다시 확인해 주세요.' : message;
+        problem.textContent = code === 'bad' ? '정답을 채점할 수 없어요. 분수의 분모나 기약분수 표시를 다시 확인해 주세요.' : message;
       });
       if (saved) close();
     };

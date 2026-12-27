@@ -5,10 +5,10 @@ type Props = Record<string, unknown>;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || v === false) continue;
+    if (v === undefined || (v === false && !k.startsWith('aria-'))) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v as EventListener);
     else if (k === 'value') (e as unknown as HTMLInputElement).value = String(v);
-    else e.setAttribute(k, v === true ? '' : String(v));
+    else e.setAttribute(k, v === true && !k.startsWith('aria-') ? '' : String(v));
   }
   e.append(...children.filter((c): c is Node | string => c !== false && c !== null && c !== undefined));
   return e;

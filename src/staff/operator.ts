@@ -48,6 +48,12 @@ export async function operatorPage(into: HTMLElement): Promise<void> {
                 }, { key: `stop-${t.id}`, 'aria-label': `${t.login} 정지` }))))),
     );
   }
+  // 다른 창에 다녀온 사이 선생님이 가입했을 수 있다
+  const again = () => {
+    if (!into.isConnected) return document.removeEventListener('visibilitychange', again);
+    if (!document.hidden && !document.querySelector('dialog')) void run(api.desk);
+  };
+  document.addEventListener('visibilitychange', again);
   redraw(into, h('p', {}, '불러오고 있어요.'));
   await run(api.desk);
 }

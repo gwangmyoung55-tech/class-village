@@ -24,6 +24,7 @@ header,
   gap: 12px;
 }
 .between {
+  margin-bottom: 12px;
   justify-content: space-between;
 }
 .end {
@@ -217,6 +218,7 @@ nav {
 }
 .houses article {
   display: grid;
+  align-content: end;
   gap: 8px;
   padding: 12px;
   border: 1px solid #dfe3ec;
@@ -336,4 +338,9 @@ dialog .narrow {
     width: auto;
     max-height: none;
   }
+}
+.note {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #fff1cc;
 }

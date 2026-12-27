@@ -22,6 +22,9 @@ export function grade(p: Problem, text: string): Grade {
   return p.reduced && !value.reduced ? 'reduce' : 'right';
 }
 
+/** 수로 채점되는 정답인지. 아니면 글자가 똑같아야 맞다. */
+export const isNumber = (answer: string) => readNumber(tidy(answer)) !== null;
+
 /** 전각 글자와 ½ 같은 글자, '4분의 3'을 모두 3/4 꼴로 맞춘다. */
 const tidy = (text: string) =>
   text

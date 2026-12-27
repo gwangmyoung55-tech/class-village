@@ -61,7 +61,7 @@ export function isProblem(v: unknown): v is Problem {
   if (typeof solution !== 'string' || solution.length > 500) return false;
   if (suffix !== undefined && !isText(suffix, 10)) return false;
   if (reduced !== undefined && typeof reduced !== 'boolean') return false;
-  if (choices === undefined) return answer.length <= 40 && grade(v as Problem, answer) === 'right';
+  if (choices === undefined) return answer.length <= 40 && !/\/\s*0+$/.test(answer.normalize('NFKC')) && grade(v as Problem, answer) === 'right';
   return (
     Array.isArray(choices) && choices.length >= 2 && choices.length <= 4 && choices.every((c) => isText(c, 80)) &&
     new Set(choices.map((c) => c.trim())).size === choices.length && choices.includes(answer)

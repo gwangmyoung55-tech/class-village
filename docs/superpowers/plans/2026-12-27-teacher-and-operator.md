@@ -49,7 +49,7 @@
 
 **Files:** Create `src/server/{staffObject,staffApi,passwordGate,secret,checks}.ts`, `src/shared/staff.ts` · Modify `src/server/{worker,classObject}.ts`, `wrangler.jsonc` · Test `tests/server/staff.mjs`
 
-- [ ] 시험(진짜 서버): 초대 코드 가입, 한 번만; 로그인과 잠금; 운영자; 정지와 재설정; 남의 반; 코드 바꾸기; 반 지우기 → 구현 → 커밋
+- [x] 시험(진짜 서버): 초대 코드 가입, 한 번만; 로그인과 잠금; 운영자; 정지와 재설정; 남의 반; 코드 바꾸기; 반 지우기 → 구현 → 커밋
 
 ### Task 2: 반을 돌보는 명령
 
@@ -57,7 +57,7 @@
 
 **Interfaces:** `ClassObject.view(): ClassView | null`, `command(c: ClassCommand): Promise<CommandDone>`, `results(all: boolean): Results`.
 
-- [ ] 시험: 열기·연장·닫기와 `opening`; 학생 등록·비밀번호·내보내기; 집터 되돌리기와 재료·잠그기; 문제 넣기·고치기·지우기·고르기; 결과 → 구현 → 커밋
+- [x] 시험: 열기·연장·닫기와 `opening`; 학생 등록·비밀번호·내보내기; 집터 되돌리기와 재료·잠그기; 문제 넣기·고치기·지우기·고르기; 결과 → 구현 → 커밋
 
 ### Task 3: 게임 화면의 알림
 
@@ -69,4 +69,4 @@
 
 **Files:** Create `staff.html`, `vite.staff.config.ts`, `src/staff/*`, `scripts/operator.mjs` · Modify `package.json`, `scripts/demo.mjs`, `README.md` · Test `tests/browser/staff.mjs`
 
-- [ ] 시험(브라우저): 가입부터 반 만들기, 학생 등록, 열기, 아이가 들어와 선생님 문제를 풀고 결과가 보이기까지; 닫힘 예고; 운영자 화면 → 구현 → 눈으로 확인 → 전체 시험 → 커밋
+- [x] 시험(브라우저): 가입부터 반 만들기, 학생 등록, 열기, 아이가 들어와 선생님 문제를 풀고 결과가 보이기까지; 닫힘 예고; 운영자 화면 → 구현 → 눈으로 확인 → 전체 시험 → 커밋

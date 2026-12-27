@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { connect, sleep } from './client.mjs';
-import { check, post, startServer } from './start.mjs';
+import { changeSaved, check, post, startServer } from './start.mjs';
 import { makeTeacher, operator, OPERATOR } from './staffClient.mjs';
 
-const server = await startServer({ devTools: false, vars: { OPERATOR_PASSWORD: OPERATOR } });
+let server = await startServer({ devTools: false, vars: { OPERATOR_PASSWORD: OPERATOR } });
 const { url } = server;
 const op = await operator(url);
 const t = await makeTeacher(url, op, 'teach');
@@ -18,7 +18,7 @@ async function newClass(names, open = true) {
   const enter = async (name) => connect(url, code, (await login(name)).json.token);
   return { code, tell, pins, login, enter, view: async () => (await t(`classes/${code}`)).view };
 }
-const front = async (c, plot, name) => {
+const front = async (c) => {
   c.send({ t: 'home' });
   await c.wait('fix', (m) => m.home);
 };
@@ -30,7 +30,7 @@ const build = async (c, x, block, y = 0) => {
 };
 
 await Promise.all([
-  check('시간을 정해 열고, 연장하고, 닫으면 모두 나간다. 다시 열면 다리에 또 보탤 수 있다', async () => {
+  check('시간을 정해 열고, 연장하고, 닫으면 모두 나간다. 다시 열면 떠난 자리에서 시작한다', async () => {
     const c = await newClass(['하람', '도윤'], false);
     assert.equal((await c.login('하람')).status, 403);
     assert.equal((await c.tell({ do: 'extend' })).error, 'closed');
@@ -169,7 +169,7 @@ await Promise.all([
   check('선생님 문제를 넣고 고치고 지우며, 채점되지 않는 정답은 받지 않는다. 결과는 선생님만 본다', async () => {
     const c = await newClass(['하람', '도윤']);
     const sum = { text: '<b>1 + 1</b>은?', answer: '2', hint: '세어 보세요', solution: '' };
-    for (const bad of [{ ...sum, text: ' ' }, { ...sum, hint: '' }, { ...sum, answer: '2/4', reduced: true }, { ...sum, choices: ['1', '3'] }, { ...sum, choices: ['2'] }])
+    for (const bad of [{ ...sum, text: ' ' }, { ...sum, hint: '' }, { ...sum, answer: '2/4', reduced: true }, { ...sum, answer: '3/0' }, { ...sum, choices: ['1', '3'] }, { ...sum, choices: ['2'] }])
       assert.equal((await c.tell({ do: 'saveProblem', problem: bad })).status, 400, JSON.stringify(bad));
     await c.tell({ do: 'saveProblem', problem: { ...sum, extra: 'x' } });
     assert.equal((await c.tell({ do: 'setQuiz', quiz: { source: 'teacher', units: ['nope'] } })).status, 400);
@@ -205,6 +205,28 @@ await Promise.all([
     assert.equal((await results(true)).students[0].solved, 1);
   }),
 ]);
+
+await check('6단계에서 만든 반도 열리고, 닫았다 다시 열면 다리에 또 보탤 수 있다', async () => {
+  const c = await newClass(['하람', '도윤']);
+  await server.stop({ keep: true });
+  changeSaved(server.folder, `DROP TABLE opened_houses; DROP TABLE locks; ALTER TABLE info DROP COLUMN opened_at;
+    UPDATE students SET x = 51, z = 0`);
+  server = await startServer({ port: server.port, folder: server.folder, devTools: false });
+  let n = 0;
+  const give = async (a, blocks) => {
+    a.send({ t: 'give', n: ++n, blocks });
+    return (await a.wait('gave', (m) => m.n === n)).blocks;
+  };
+  const a = await c.enter('하람');
+  assert.equal(await give(a, 10), 10);
+  assert.equal(await give(a, 1), 0);
+  await c.tell({ do: 'extend' });
+  assert.equal(await give(a, 1), 0);
+  await c.tell({ do: 'close' });
+  const { view } = await c.tell({ do: 'open', minutes: 30 });
+  assert.equal(view.bridge.given, 10);
+  assert.equal(await give(await c.enter('하람'), 10), 10);
+});
 
 await server.stop();
 process.exit();
