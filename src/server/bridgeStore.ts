@@ -36,8 +36,8 @@ export class BridgeStore {
 
   /** 되는 만큼만 받고 받은 수를 돌려준다. */
   give(student: number, wanted: number): number | GiveRefusal {
+    if (this.finished) return 'done';
     const { sql } = this.storage;
-    const { given, need } = this.read();
     const { blocks, gave, opening } = sql
       .exec<{ blocks: number; gave: number; opening: number }>(
         `SELECT blocks, opening, CASE WHEN gave_opening = opening THEN gave ELSE 0 END AS gave
@@ -45,9 +45,10 @@ export class BridgeStore {
         student,
       )
       .one();
-    if (given >= need) return 'done';
     if (gave >= GIVE_PER_OPENING) return 'limit';
     if (blocks < 1) return 'stock';
+    // 학생을 모두 세는 일이므로 낼 수 있을 때만 읽는다
+    const { given, need } = this.read();
     const taken = Math.min(wanted, blocks, GIVE_PER_OPENING - gave, need - given);
     this.storage.transactionSync(() => {
       sql.exec(

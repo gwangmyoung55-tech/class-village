@@ -1,8 +1,7 @@
-import { targetCell } from '../shared/build';
-import { PLOT_D, PLOT_H, PLOT_W } from '../shared/constants';
+import { isNearPlot, targetCell } from '../shared/build';
+import { PLOT_H } from '../shared/constants';
 import { Block, isColor } from '../shared/plotGrid';
 import type { BuiltCell, ClientMessage, ServerMessage, Stock } from '../shared/protocol';
-import { plotOrigin } from '../shared/village';
 import './build.css';
 import { BLOCK_COLORS } from './plotMesh';
 import type { Village } from './villageScene';
@@ -25,7 +24,6 @@ const COLORS: Kind[] = [
   [Block.Pink, '분홍'],
 ];
 /** 집터에서 이만큼 가까우면 짓기 막대가 보인다 */
-const NEAR = 3;
 /** 누르고 있을 때 가장 빠르게 이어 놓는 간격 */
 const HOLD_EVERY_MS = 60;
 
@@ -208,9 +206,7 @@ export class Builder {
   }
 
   private isNear(): boolean {
-    const { x, z } = this.village.player;
-    const o = plotOrigin(this.me);
-    return x > o.x - NEAR && x < o.x + PLOT_W + NEAR && z > o.z - NEAR && z < o.z + PLOT_D + NEAR;
+    return isNearPlot(this.village.player, this.me);
   }
 
   private target(): Cell | null {

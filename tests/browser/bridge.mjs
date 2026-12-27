@@ -4,12 +4,14 @@ import { check, launch, root } from './open.mjs';
 
 let server = await startServer();
 const names = ['하람', '도윤'];
-const codes = await Promise.all(Array.from({ length: 3 }, () => makeClass(server.url, names)));
+const codes = await Promise.all(Array.from({ length: 4 }, () => makeClass(server.url, names)));
+const alone = await makeClass(server.url, names.slice(0, 1));
 await server.stop({ keep: true });
-// 모두 다리 앞에서 동쪽을 보고 시작한다. 셋 다 7개만 더 모으면 완성된다.
+// 모두 다리 앞에서 동쪽을 보고 시작한다. 모두 7개만 더 모으면 완성된다.
 changeSaved(server.folder, `
   UPDATE students SET x = 50.5, z = id * 0.8, heading = 1.5707963;
   UPDATE bridge SET given = 33, need = 40`);
+changeSaved(server.folder, 'UPDATE bridge SET given = 0, need = NULL WHERE (SELECT COUNT(*) FROM students) = 1');
 server = await startServer({ port: server.port, folder: server.folder });
 const browser = await launch();
 
@@ -111,6 +113,17 @@ await Promise.all([
     await page.waitForFunction(() => window.__village.player.x < 0);
   }),
 
+  run('혼자인 반에서 처음에는 짓다 만 다리와 울타리가 보인다', async (enter) => {
+    const page = await enter(alone, 0, { size: { width: 1366, height: 768 } });
+    await prompt(page, '다리에 블록 보태기');
+    await shot(page, 'bridge-start');
+    await page.keyboard.press('Space');
+    await dialog(page).getByText('우리 반이 모은 블록 0 / 20개').waitFor();
+    await dialog(page).getByRole('button', { name: '10개 보태기' }).click();
+    await dialog(page).getByText('마을이 다음에 열리면 또 보탤 수 있어요').waitFor();
+    await stock(page, '블록 10');
+  }),
+
   run('이번 몫을 다 보태면 더 보탤 수 없다고 알린다', async (enter) => {
     const page = await enter(codes[1], 0, { size: { width: 1024, height: 600 } });
     await prompt(page, '다리에 블록 보태기');
@@ -125,6 +138,22 @@ await Promise.all([
     assert.deepEqual(await dialog(page).getByRole('button').allInnerTexts(), ['1개 보태기', 'Esc 마을로']);
     await page.keyboard.press('Escape');
     assert.ok(await dialog(page).isHidden());
+  }),
+
+  run('문제를 푸는 동안 완성되면 창을 닫은 뒤에 축하한다', async (enter) => {
+    const page = await enter(codes[3], 0, { size: { width: 1024, height: 600 } });
+    const friend = await enter(codes[3], 1);
+    await page.keyboard.press('KeyP');
+    await page.getByRole('dialog').waitFor();
+    await friend.keyboard.press('Space');
+    await friend.locator('#give-10').click();
+    await cheer(friend).waitFor();
+    await page.waitForTimeout(1000);
+    assert.ok(await cheer(page).isHidden());
+    await page.keyboard.press('Escape');
+    await cheer(page).waitFor();
+    const box = await page.locator('#cheer').boundingBox();
+    assert.ok(box.y > 143, '알림을 가림');
   }),
 
   run('끊긴 사이에 완성되어도 다시 이어지면 축하를 보고 건널 수 있다', async (enter) => {

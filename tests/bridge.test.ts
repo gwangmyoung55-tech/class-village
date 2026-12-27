@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import { canGive, CROSSING, FAR_BANK, isOpen } from '../src/shared/bridge';
-import { fishingSpot } from '../src/shared/fishing';
+import { canTrade, fishingSpot } from '../src/shared/fishing';
 import { stepMover } from '../src/shared/movement';
+import { MAX_STUDENTS } from '../src/shared/constants';
+import { isNearPlot } from '../src/shared/build';
 import { makeSolid, RIVER, SPAWN } from '../src/shared/village';
 
 test('필요한 수를 채워야 열린다', () => {
@@ -41,4 +43,12 @@ test('강 건너 낚시터는 다리를 건너 걸어서 닿는다', () => {
   expect(fishingSpot({ x: 60.4, z: -8 })).toBe('far');
   expect(solid(60.4, -8)).toBe(false);
   expect(fishingSpot({ x: 63, z: 0 })).toBeNull();
+});
+
+test('집을 짓는 자리와 다른 일을 하는 자리가 겹치지 않는다', () => {
+  for (let i = 0; i < MAX_STUDENTS; i++)
+    for (let x = -52; x < 52; x += 0.1)
+      for (let z = -15; z < 15; z += 0.1)
+        if (isNearPlot({ x, z }, i) && (canGive({ x, z }) || canTrade({ x, z }) || fishingSpot({ x, z })))
+          throw new Error(`집터 ${i}: ${x}, ${z}`);
 });

@@ -74,6 +74,7 @@ function start(): void {
   const trade = new TradePanel(village, act);
   const giving = new BridgePanel(village, act);
   let bridge: Bridge | undefined;
+  let cheerSoon = false;
   let cheerTimer: ReturnType<typeof setTimeout> | undefined;
   const builder = new Builder(village, act, notify, isPlaying, actHere);
   const angler = new Angler(village, act, notify, (using) => builder.useBait(using));
@@ -101,19 +102,22 @@ function start(): void {
   }
   const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen && !trade.isOpen && !giving.isOpen);
 
-  /** 짓던 다리가 완성되면 함께 축하한다. 끊긴 사이에 완성되었어도 다시 이어지면 본다. */
+  /** 짓던 다리가 완성되면 함께 축하한다. 문제나 다른 창을 가리지 않도록 창을 닫을 때까지 기다린다. 끊긴 사이에 완성되었어도 다시 이어지면 본다. */
   function setBridge(next: Bridge): void {
-    const finished = bridge !== undefined && !isOpen(bridge) && isOpen(next);
+    if (bridge && !isOpen(bridge) && isOpen(next)) cheerSoon = true;
     bridge = next;
     village.setBridge(next);
     giving.setBridge(next);
-    if (!finished) return;
+  }
+  function cheer(): void {
+    cheerSoon = false;
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) village.celebrate();
     el('cheer').hidden = false;
     clearTimeout(cheerTimer);
     cheerTimer = setTimeout(hideCheer, CHEER_MS);
   }
   function hideCheer(): void {
+    cheerSoon = false;
     el('cheer').hidden = true;
   }
 
@@ -272,6 +276,7 @@ function start(): void {
     angler.update(now, playing && !builder.goingHome);
     builder.update(now);
     showActivity();
+    if (cheerSoon && playing) cheer();
     village.render();
     el('count').textContent = `지금 ${others.length + 1}명`;
 

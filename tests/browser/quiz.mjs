@@ -67,6 +67,7 @@ await Promise.all([
     await page.keyboard.up('ArrowUp');
     assert.notEqual((await at(page)).z, before.z, '닫은 뒤 걷지 못함');
     assert.deepEqual(page.problems, []);
+    await page.context().close();
   }),
 
   check('틀리면 힌트, 5초 기다림, 풀이, 비슷한 문제로 이어진다', async () => {
@@ -106,6 +107,7 @@ await Promise.all([
     await type(page, '3/4');
     await page.getByText('블록 40 · 미끼 2').waitFor();
     assert.deepEqual(page.problems, []);
+    await page.context().close();
   }),
 
   check('객관식은 숫자 키로도 방향키로도 고르고, 인사나 걷기로 새지 않는다', async () => {
@@ -136,6 +138,7 @@ await Promise.all([
     await page.waitForTimeout(200);
     assert.equal(count(page.sent, '"say"'), 1);
     await page.getByText('블록 60 · 미끼 3').waitFor();
+    await page.context().close();
   }),
 
   check('답을 보낸 순간 끊겨도 보상은 한 번이고 결과가 보인다', async () => {
@@ -156,6 +159,7 @@ await Promise.all([
     await says(page, '정답이에요!');
     await page.getByText('블록 40 · 미끼 2').waitFor();
     assert.ok(cut >= 2, '답을 다시 보내지 않음');
+    await page.context().close();
   }),
 
   check('마을이 닫히거나 다른 아이가 들어오면 앞 아이의 문제가 남지 않는다', async () => {
@@ -164,6 +168,7 @@ await Promise.all([
     await says(closing, '더해 보세요');
     await closing.getByText('지금은 마을이 쉬는 시간이에요').waitFor({ timeout: 30_000 });
     assert.equal(await closing.getByRole('dialog').isVisible(), false);
+    await closing.context().close();
 
     const page = await play(teacher(sum, pick));
     await page.keyboard.press('p');
@@ -177,6 +182,7 @@ await Promise.all([
     await page.keyboard.press('p');
     await page.waitForTimeout(500);
     assert.equal(count(page.sent, '"ask"'), asks + 1);
+    await page.context().close();
   }),
 ]);
 
