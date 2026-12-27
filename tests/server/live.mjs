@@ -87,7 +87,12 @@ const tests = [
     // 인터넷이 느린 아이가 입장 화면으로 쫓겨나지 않도록 이유 없이 끊어 다시 접속하게 한다
     assert.equal(silent.closed, true);
     assert.deepEqual(silent.got, []);
-    await assert.rejects(connect(url, 'ZZZZZZ'));
+    // 없는 반이면 코드를 새로 묻게 하고 끊는다
+    const nowhere = await connect(url, 'ZZZZZZ');
+    assert.equal((await nowhere.wait('bye')).reason, 'login');
+    await sleep(200);
+    assert.equal(nowhere.closed, true);
+    assert.equal(nowhere.got.length, 1);
   }],
   ['다른 반의 토큰으로는 들어갈 수 없다', async () => {
     const [one, two] = [await makeClass(url, names), await makeClass(url, names)];

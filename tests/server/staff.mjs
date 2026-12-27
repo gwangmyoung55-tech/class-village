@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { connect } from './client.mjs';
 import { check, makeClass, post, savedNames, startServer } from './start.mjs';
 import { device, makeInvite, makeTeacher, operator, OPERATOR, staff } from './staffClient.mjs';
 
@@ -70,12 +71,7 @@ await check('반 코드를 바꾸면 옛 코드로 들어올 수 없고, 반을 
   const next = (await t(`classes/${code}`, { do: 'newCode' })).code;
   assert.equal((await student(code)).status, 404);
   // 옛 코드로 다시 잇는 기기에는 끝없이 기다리게 하지 않고 코드를 새로 묻는다
-  const first = await new Promise((done, no) => {
-    const ws = new WebSocket(`${url.replace('http', 'ws')}/api/class/${code}/live`);
-    ws.onmessage = (e) => done(JSON.parse(e.data));
-    ws.onerror = () => no(new Error('이어지지 않음'));
-  });
-  assert.deepEqual(first, { t: 'bye', reason: 'login' });
+  assert.equal((await (await connect(url, code)).wait('bye')).reason, 'login');
   assert.deepEqual((await student(next)).students, ['지울아이', '도윤']);
   assert.deepEqual(await codes(t), [next]);
   assert.equal((await t(`classes/${next}`, { do: 'rename', name: '다 반' })).view.name, '다 반');
