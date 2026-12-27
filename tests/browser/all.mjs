@@ -6,6 +6,6 @@ const run = (file) =>
   new Promise((done) =>
     spawn(process.execPath, [fileURLToPath(new URL(file, import.meta.url))], { stdio: 'inherit' }).on('exit', done));
 const codes = [];
-for (const group of [['./quiz.mjs', './village.mjs'], ['./build.mjs', './speedTest.mjs', './together.mjs']])
+for (const group of [['./quiz.mjs', './village.mjs', './fish.mjs'], ['./build.mjs', './speedTest.mjs', './together.mjs']])
   codes.push(...(await Promise.all(group.map(run))));
 process.exit(codes.some(Boolean) ? 1 : 0);

@@ -1,0 +1,56 @@
+#activity {
+  min-height: 56px;
+  background: #ffc02e;
+  font-size: 20px;
+  pointer-events: auto;
+}
+#activity[hidden] {
+  display: none;
+}
+#activity.waiting kbd {
+  display: none;
+}
+#activity.now {
+  background: #d0342c;
+  color: #ffffff;
+}
+#activity.now kbd {
+  color: #ffffff;
+}
+#trade:focus {
+  outline: none;
+}
+#trade-fish {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+#trade-fish li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 18px;
+}
+#trade-fish li[hidden] {
+  display: none;
+}
+#trade-fish i {
+  width: 20px;
+  height: 20px;
+  border: 1px solid #27314a;
+  border-radius: 50%;
+}
+#trade-fish span {
+  margin-left: auto;
+  font-weight: 700;
+}
+#trade-fish button {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 16px;
+}
+#trade-status {
+  min-height: 28px;
+  font-weight: 700;
+}

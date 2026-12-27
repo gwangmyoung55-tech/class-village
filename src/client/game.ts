@@ -1,6 +1,7 @@
 import type { MoveInput, Mover } from '../shared/movement';
 import { PlotGrid } from '../shared/plotGrid';
-import { PHRASES, type ByeReason, type ServerMessage } from '../shared/protocol';
+import { PHRASES, type ByeReason, type ClientMessage, type ServerMessage } from '../shared/protocol';
+import { Angler } from './angler';
 import { Builder } from './builder';
 import { Connection } from './connection';
 import './game.css';
@@ -11,7 +12,9 @@ import './panels.css';
 import { phraseBar } from './phraseBar';
 import { QuizPanel } from './quizPanel';
 import { RemotePeople } from './remotePeople';
+import './places.css';
 import './style.css';
+import { TradePanel } from './tradePanel';
 import { createVillage, type Village } from './villageScene';
 
 declare global {
@@ -57,19 +60,39 @@ function start(): void {
   let lost = false;
   let troubleTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online);
-  const isPlaying = () => screen === 'playing' && online && !quiz.isOpen;
-  const builder = new Builder(
-    village,
-    (m) => {
-      // 서버가 지금 자리를 알고 셈하게 한다
-      sendPosition();
-      connection?.send(m);
-    },
-    makeNotice(el('notice')),
-    isPlaying,
-  );
-  const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen);
+  const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online && !trade.isOpen);
+  const isPlaying = () => screen === 'playing' && online && !quiz.isOpen && !trade.isOpen;
+  const notify = makeNotice(el('notice'));
+  /** 서버가 지금 자리를 알고 셈하게 한다 */
+  const act = (m: ClientMessage) => {
+    sendPosition();
+    connection?.send(m);
+  };
+  const trade = new TradePanel(village, act);
+  const builder = new Builder(village, act, notify, isPlaying, actHere);
+  const angler = new Angler(village, act, notify, (using) => builder.useBait(using));
+
+  /** 낚시터나 교환대에서 할 일을 한다. 그런 곳이 아니면 false */
+  function actHere(): boolean {
+    if (builder.goingHome) return true;
+    if (angler.prompt) angler.press();
+    else if (trade.prompt) trade.open();
+    else return false;
+    return true;
+  }
+  el('activity').onclick = () => {
+    if (isPlaying()) actHere();
+    el('activity').blur();
+  };
+
+  function showActivity(): void {
+    const text = isPlaying() ? (angler.prompt ?? trade.prompt) : null;
+    el('activity').hidden = !text;
+    el('activity').classList.toggle('waiting', angler.isWaiting);
+    el('activity').classList.toggle('now', angler.isBiting);
+    if (text && el('activity-text').textContent !== text) el('activity-text').textContent = text;
+  }
+  const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen && !trade.isOpen);
 
   function sendPosition(): void {
     if (builder.goingHome) return;
@@ -109,6 +132,8 @@ function start(): void {
     connection?.close();
     online = false;
     quiz.reset();
+    angler.reset();
+    trade.close();
     builder.reset();
     el('retrying').hidden = true;
     const saved = sessionStorage.getItem(SAVED);
@@ -129,6 +154,8 @@ function start(): void {
         const me = m.people.find((p) => p.id === m.you)!;
         village.setMe(me.id, me.look);
         village.setSigns(m.plots);
+        angler.reset();
+        trade.resume();
         builder.welcome(me.id, m.houses);
         village.restart(me);
         sent = village.player;
@@ -152,6 +179,14 @@ function start(): void {
         sent = village.player = { x: m.x, z: m.z, heading: m.heading };
         break;
       case 'stock':
+        angler.setBait(m.bait);
+        trade.setFish(m.fish);
+        return builder.receive(m);
+      case 'bite':
+      case 'fished':
+        return angler.receive(m);
+      case 'traded':
+        return trade.receive(m);
       case 'built':
       case 'refused':
         return builder.receive(m);
@@ -167,6 +202,8 @@ function start(): void {
     el('retrying').hidden = true;
     online = false;
     quiz.reset();
+    angler.reset();
+    trade.close();
     builder.reset();
     sessionStorage.removeItem(SAVED);
     remote.reset([], 0);
@@ -194,7 +231,9 @@ function start(): void {
     const others = remote.at(performance.now());
     village.setPeople(others);
     village.update(dt, playing && !builder.goingHome ? keyboard.read() : STILL);
+    angler.update(now, playing && !builder.goingHome);
     builder.update(now);
+    showActivity();
     village.render();
     el('count').textContent = `지금 ${others.length + 1}명`;
 

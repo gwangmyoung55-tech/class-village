@@ -1,19 +1,28 @@
 import { targetCell } from '../shared/build';
 import { PLOT_D, PLOT_H, PLOT_W } from '../shared/constants';
-import { Block } from '../shared/plotGrid';
-import type { BuiltCell, ClientMessage, ServerMessage } from '../shared/protocol';
+import { Block, isColor } from '../shared/plotGrid';
+import type { BuiltCell, ClientMessage, ServerMessage, Stock } from '../shared/protocol';
 import { plotOrigin } from '../shared/village';
 import './build.css';
 import { BLOCK_COLORS } from './plotMesh';
 import type { Village } from './villageScene';
 
-const KINDS: [Block, string][] = [
+type Kind = [Block, string];
+const BASIC: Kind[] = [
   [Block.Wood, '나무'],
   [Block.Stone, '돌'],
   [Block.Dirt, '흙'],
   [Block.Glass, '유리'],
   [Block.Door, '문'],
   [Block.Window, '창문'],
+];
+const COLORS: Kind[] = [
+  [Block.Red, '빨강'],
+  [Block.Yellow, '노랑'],
+  [Block.Green, '초록'],
+  [Block.Blue, '파랑'],
+  [Block.Purple, '보라'],
+  [Block.Pink, '분홍'],
 ];
 /** 집터에서 이만큼 가까우면 짓기 막대가 보인다 */
 const NEAR = 3;
@@ -22,7 +31,7 @@ const HOLD_EVERY_MS = 60;
 
 type Cell = { x: number; y: number; z: number };
 /** 보냈지만 아직 답을 듣지 못한 일 */
-type Pending = Cell & { n: number; cost: number };
+type Pending = Cell & { n: number; cost: number; colored: boolean };
 type Verb = 'place' | 'remove';
 
 const el = (id: string) => document.getElementById(id)!;
@@ -33,7 +42,9 @@ export class Builder {
   private me = 0;
   private kind = 0;
   private level = 0;
-  private stock = { blocks: 0, bait: 0 };
+  private palette = BASIC;
+  private stock: Stock = { blocks: 0, bait: 0, colors: 0, fish: [] };
+  private baitInUse = false;
   private pending: Pending[] = [];
   private lastRequest = 0;
   private readonly held = new Map<string, Verb>();
@@ -43,7 +54,6 @@ export class Builder {
   /** 집으로 보내 달라고 하고 답을 기다리는 중. 그동안 보낸 옛 자리는 서버가 나를 되돌려 놓게 한다. */
   goingHome = false;
   private readonly bar = el('build');
-  private readonly kinds: HTMLButtonElement[];
 
   /** canBuild는 마을에서 놀고 있는 동안에만 true */
   constructor(
@@ -51,17 +61,10 @@ export class Builder {
     private readonly send: (m: ClientMessage) => void,
     private readonly notify: (text: string) => void,
     private readonly canBuild: () => boolean,
+    /** 집터가 아닌 곳에서 Space로 할 일이 있으면 하고 true */
+    private readonly actElsewhere: () => boolean,
   ) {
-    this.kinds = KINDS.map(([block, name], i) => {
-      const b = document.createElement('button');
-      const color = document.createElement('i');
-      color.style.background = `#${BLOCK_COLORS[block].toString(16).padStart(6, '0')}`;
-      b.type = 'button';
-      b.append(color, name);
-      this.onClick(b, () => this.pick(i));
-      return b;
-    });
-    el('build-kinds').append(...this.kinds);
+    this.onClick(el('build-colors'), () => this.show(this.palette === BASIC ? COLORS : BASIC));
     this.onClick(el('build-up'), () => this.raise(1));
     this.onClick(el('build-down'), () => this.raise(-1));
     this.onClick(el('build-place'), () => this.press('place'));
@@ -70,14 +73,14 @@ export class Builder {
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
     window.addEventListener('blur', () => this.held.clear());
-    this.pick(0);
+    this.show(BASIC);
     this.raise(0);
   }
 
   /** 새로 이어졌을 때. 답을 못 들은 일은 서버가 보낸 집에 이미 반영되어 있거나 없던 일이다. */
   welcome(me: number, houses: string[]): void {
     if (me !== this.me) {
-      this.pick(0);
+      this.show(BASIC);
       this.raise(-PLOT_H);
     }
     this.me = me;
@@ -122,7 +125,7 @@ export class Builder {
     const verb = [...this.held.values()].at(-1);
     if (near && verb && now - this.actedAt >= HOLD_EVERY_MS) this.act(verb, false);
     const cell = near ? this.target() : null;
-    this.village.setTarget(cell && { ...cell, block: KINDS[this.kind][0] });
+    this.village.setTarget(cell && { ...cell, block: this.palette[this.kind][0] });
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -134,15 +137,18 @@ export class Builder {
     switch (e.code) {
       case 'Space':
       case 'KeyX': {
+        if (e.code === 'Space' && !this.isNear() && this.actElsewhere()) return;
         const verb = e.code === 'Space' ? 'place' : 'remove';
         this.held.delete(e.code);
         this.held.set(e.code, verb);
         return this.press(verb);
       }
       case 'KeyQ':
-        return this.pick(this.kind + KINDS.length - 1);
+        return this.pick(this.kind + this.palette.length - 1);
       case 'KeyE':
         return this.pick(this.kind + 1);
+      case 'KeyC':
+        return this.show(this.palette === BASIC ? COLORS : BASIC);
       case 'KeyR':
         return this.raise(1);
       case 'KeyF':
@@ -159,9 +165,33 @@ export class Builder {
     };
   }
 
+  /** 미끼는 잡았을 때 서버가 줄인다. 던져 둔 동안에는 하나를 뺀 수를 보여 준다. */
+  useBait(using: boolean): void {
+    this.baitInUse = using;
+    this.showStock();
+  }
+
+  /** 기본 블록이나 색 블록 가운데 고를 것을 늘어놓는다. */
+  private show(palette: Kind[]): void {
+    this.palette = palette;
+    el('build-kinds').replaceChildren(
+      ...palette.map(([block, name], i) => {
+        const b = document.createElement('button');
+        const color = document.createElement('i');
+        color.style.background = `#${BLOCK_COLORS[block].toString(16).padStart(6, '0')}`;
+        b.type = 'button';
+        b.append(color, name);
+        this.onClick(b, () => this.pick(i));
+        return b;
+      }),
+    );
+    el('build-colors').setAttribute('aria-pressed', String(palette === COLORS));
+    this.pick(0);
+  }
+
   private pick(i: number): void {
-    this.kind = i % KINDS.length;
-    this.kinds.forEach((b, k) => b.setAttribute('aria-pressed', String(k === this.kind)));
+    this.kind = i % this.palette.length;
+    [...el('build-kinds').children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === this.kind)));
   }
 
   private raise(by: number): void {
@@ -205,15 +235,16 @@ export class Builder {
     }
     if (this.lastCell && same(this.lastCell, cell)) return;
     const old = this.village.house(this.me).get(cell.x, cell.y, cell.z);
-    const block = verb === 'place' ? KINDS[this.kind][0] : Block.Empty;
+    const block = verb === 'place' ? this.palette[this.kind][0] : Block.Empty;
     if ((block === Block.Empty) === (old === Block.Empty)) {
       if (explain && verb === 'place') this.notify('이미 블록이 있어요. R 키로 높이를 올려 보세요');
       return;
     }
     this.lastCell = cell;
-    if (verb === 'place' && this.blocksLeft() <= 0) return this.notifyEmpty();
+    const colored = isColor(verb === 'place' ? block : old);
+    if (verb === 'place' && this.left(colored) <= 0) return this.notifyEmpty();
     this.actedAt = performance.now();
-    this.pending.push({ ...cell, n: ++this.lastRequest, cost: verb === 'place' ? 1 : -1 });
+    this.pending.push({ ...cell, n: ++this.lastRequest, cost: verb === 'place' ? 1 : -1, colored });
     this.village.setBlock(this.me, cell.x, cell.y, cell.z, block);
     this.send({ t: 'build', n: this.lastRequest, ...cell, block });
     this.showStock();
@@ -232,15 +263,27 @@ export class Builder {
     this.village.setBlock(plot, x, y, z, block);
   }
 
-  private blocksLeft(): number {
-    return this.pending.reduce((left, p) => left - p.cost, this.stock.blocks);
+  private left(colored: boolean): number {
+    const known = colored ? this.stock.colors : this.stock.blocks;
+    return this.pending.reduce((left, p) => (p.colored === colored ? left - p.cost : left), known);
   }
 
   private showStock(): void {
-    el('stock').textContent = `블록 ${Math.max(0, this.blocksLeft())} · 미끼 ${this.stock.bait}`;
+    const { bait, fish } = this.stock;
+    const parts = [
+      `블록 ${Math.max(0, this.left(false))}`,
+      `미끼 ${bait - (this.baitInUse && bait ? 1 : 0)}`,
+      `물고기 ${fish.reduce((a, b) => a + b, 0)}`,
+      `색 블록 ${Math.max(0, this.left(true))}`,
+    ];
+    el('stock').textContent = parts.join(' · ');
   }
 
   private notifyEmpty(): void {
-    this.notify('블록이 없어요. P 키로 문제를 풀면 받을 수 있어요');
+    this.notify(
+      this.palette === COLORS
+        ? '색 블록이 없어요. 낚시로 잡은 물고기를 광장 교환대에서 바꿀 수 있어요'
+        : '블록이 없어요. P 키로 문제를 풀면 받을 수 있어요',
+    );
   }
 }

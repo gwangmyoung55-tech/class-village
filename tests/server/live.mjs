@@ -136,7 +136,8 @@ await check('30명이 함께 걸어도 모두가 모두를 본다', async () => 
   const all = await Promise.all(many.map((n, i) => join(url, code, n, i)));
   for (let step = 1; step <= 50; step++) {
     all.forEach((c, i) => {
-      const far = 0.35 * (step <= 25 ? step : 50 - step);
+      // 교환대에 닿지 않는 광장 안에서 걷는다
+      const far = 0.24 * (step <= 25 ? step : 50 - step);
       c.send({ t: 'move', x: Math.cos(i) * far, z: Math.sin(i) * far, heading: i });
     });
     await sleep(100);

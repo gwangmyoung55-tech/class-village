@@ -9,6 +9,7 @@ import { backStar, Characters } from './character';
 import { FollowCamera } from './followCamera';
 import { NameTags } from './nameTags';
 import { BLOCK_COLORS, buildPlotMesh } from './plotMesh';
+import { places, Tackle, type Float } from './places';
 import { plotSigns } from './plotSigns';
 import type { DrawnPerson } from './remotePeople';
 
@@ -39,6 +40,10 @@ export type Village = {
   house(plot: number): PlotGrid;
   /** 내 집터에서 반짝일 칸 */
   setTarget(target: Target | null): void;
+  /** 내 낚싯줄의 찌 */
+  setFloat(float: Float): void;
+  /** 잡은 물고기가 튀어 오른다 */
+  leap(fish: number): void;
   /** 자동 시험용: 지금 보이는 다른 아이들과 떠 있는 말 */
   seen(): { people: DrawnPerson[]; phraseOf(id: number): string | undefined };
 };
@@ -72,7 +77,8 @@ export function createVillage(
   const solid = makeSolid(plots);
   const blockAt = makeBlockAt(plots);
 
-  scene.add(ground(), bridge(), ...trees());
+  const tackle = new Tackle();
+  scene.add(ground(), bridge(), places(), tackle.object, ...trees());
   const houseMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
   const houses = plots.map((_, i) => {
     const house = new THREE.Mesh(new THREE.BufferGeometry(), houseMaterial);
@@ -134,6 +140,7 @@ export function createVillage(
       }
       people.place(me, now, Math.hypot(now.x - before.x, now.z - before.z));
 
+      tackle.update(dt, now);
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
       const lift = target && !underRoof(now) ? target.y + BUILD_VIEW : 0;
@@ -234,6 +241,12 @@ export function createVillage(
     },
 
     house: (plot) => plots[plot],
+
+    setFloat(float) {
+      tackle.float = float;
+    },
+
+    leap: (fish) => tackle.leap(fish),
 
     setTarget(next) {
       target = next;

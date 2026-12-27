@@ -78,10 +78,12 @@
       </div>
       <p id="notice" role="status" hidden></p>
       <div id="bottom">
+        <button type="button" id="activity" hidden><kbd>Space</kbd> <span id="activity-text"></span></button>
         <div id="build" role="group" aria-label="집 짓기" hidden>
           <kbd>Q</kbd>
           <div id="build-kinds"></div>
           <kbd>E</kbd>
+          <button type="button" id="build-colors" aria-pressed="false"><kbd>C</kbd> 색 블록</button>
           <button type="button" id="build-down" aria-label="높이 내리기"><kbd>F</kbd> 아래</button>
           <span id="build-level" role="status"></span>
           <button type="button" id="build-up" aria-label="높이 올리기"><kbd>R</kbd> 위</button>
@@ -90,6 +92,16 @@
         </div>
         <div id="phrases"></div>
       </div>
+      <section id="trade" class="panel" role="dialog" aria-modal="true" aria-labelledby="trade-title" tabindex="-1" hidden>
+        <h1 id="trade-title">색 블록 교환대</h1>
+        <p id="trade-none">바꿀 물고기가 없어요. 강가 낚시터에서 잡아 오세요.</p>
+        <ul id="trade-fish"></ul>
+        <p id="trade-status" role="status"></p>
+        <div class="buttons">
+          <button type="button" id="trade-all" class="main"></button>
+          <button type="button" id="trade-close"><kbd>Esc</kbd> 마을로</button>
+        </div>
+      </section>
       <section id="quiz" class="panel" role="dialog" aria-modal="true" aria-labelledby="quiz-unit" tabindex="-1" hidden>
         <h1 id="quiz-unit"></h1>
         <p id="quiz-text"></p>
