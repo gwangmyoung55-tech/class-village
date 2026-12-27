@@ -17,6 +17,12 @@ export const BLOCK_COLORS: Record<Block, number> = {
   [Block.Glass]: 0x9fd8ec,
   [Block.Door]: 0x9a6340,
   [Block.Window]: 0xfaf3e6,
+  [Block.Red]: 0xe0483e,
+  [Block.Yellow]: 0xffcf3f,
+  [Block.Green]: 0x3fa65a,
+  [Block.Blue]: 0x3f7fe0,
+  [Block.Purple]: 0x8a5cc7,
+  [Block.Pink]: 0xf58ab3,
 };
 
 /** 옆면 위에 덧그리는 네모: 왼쪽, 아래, 오른쪽, 위, 색 */

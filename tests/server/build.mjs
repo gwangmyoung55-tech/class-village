@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
-import { join as path } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { connect, join, sleep } from './client.mjs';
-import { check, makeClass, startServer } from './start.mjs';
+import { changeSaved, check, makeClass, startServer } from './start.mjs';
 
 let server = await startServer();
 const names = ['하람', '도윤', '서아'];
@@ -86,7 +83,7 @@ await Promise.all([
     a.send({ t: 'home' });
     await a.wait('fix');
     build(a, 3, 0, 2, 1); // 집터 안이지만 멀다
-    for (const bad of [{ x: 12 }, { y: 10 }, { z: -1 }, { block: 7 }, { x: 3.5 }, { x: null }])
+    for (const bad of [{ x: 12 }, { y: 10 }, { z: -1 }, { block: 13 }, { x: 3.5 }, { x: null }])
       a.send({ t: 'build', n: 1, x: 3, y: 0, z: 11, block: 1, ...bad });
     a.send({ t: 'build', n: 1, plot: 1, x: 3, y: 0, z: 11, block: 1 }); // 집터 번호는 무시된다
     await settle();
@@ -151,14 +148,7 @@ await check('서버를 껐다 켜도 집이 그대로이고, 집 표가 없던 �
 
   // 저장이 안 되면(무료 한도를 다 쓰는 등) 화면에도 남기지 않고 재료도 그대로다
   await server.stop({ keep: true });
-  const change = (sql) => {
-    for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite'))) {
-      const db = new DatabaseSync(path(folder, file));
-      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'houses'").get()) db.exec(sql);
-      db.close();
-    }
-  };
-  change("CREATE TRIGGER full BEFORE INSERT ON houses BEGIN SELECT RAISE(ABORT, 'full'); END");
+  changeSaved(folder, "CREATE TRIGGER full BEFORE INSERT ON houses BEGIN SELECT RAISE(ABORT, 'full'); END");
   server = await startServer({ port, folder });
   const f = await connect(server.url, code, a.token);
   f.send({ t: 'home' });
@@ -171,12 +161,8 @@ await check('서버를 껐다 켜도 집이 그대로이고, 집 표가 없던 �
   assert.equal(f.of('built').length, 0);
 
   await server.stop({ keep: true });
-  change('DROP TRIGGER full');
-  for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite'))) {
-    const db = new DatabaseSync(path(folder, file));
-    db.exec('DROP TABLE IF EXISTS houses');
-    db.close();
-  }
+  changeSaved(folder, 'DROP TRIGGER full');
+  changeSaved(folder, 'DROP TABLE houses');
   server = await startServer({ port, folder });
   const c = await connect(server.url, code, a.token);
   assert.equal(last(c, 'welcome').houses[0], '');

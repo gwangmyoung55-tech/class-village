@@ -1,9 +1,10 @@
 // 시험용 서버를 빈 포트와 임시 저장 폴더로 띄운다
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -47,6 +48,15 @@ export async function startServer({ devTools = true, port, folder, vars = {} } =
     if (own && !keep) rmSync(folder, { recursive: true, force: true });
   };
   return { url: `http://127.0.0.1:${port}`, port, folder, stop, log: () => log };
+}
+
+/** 꺼 둔 서버에 저장된 모든 반을 직접 고친다 */
+export function changeSaved(folder, sql) {
+  for (const file of readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('.sqlite'))) {
+    const db = new DatabaseSync(join(folder, file));
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'students'").get()) db.exec(sql);
+    db.close();
+  }
 }
 
 export async function check(name, body) {

@@ -8,8 +8,16 @@ export enum Block {
   Glass = 4,
   Door = 5,
   Window = 6,
+  // 여기부터는 교환대에서 받는 색 블록
+  Red = 7,
+  Yellow = 8,
+  Green = 9,
+  Blue = 10,
+  Purple = 11,
+  Pink = 12,
 }
-export const LAST_BLOCK = Block.Window;
+export const LAST_BLOCK = Block.Pink;
+export const isColor = (block: Block) => block >= Block.Red;
 
 /** 한 학생의 집터. 좌표는 집터 안에서의 칸 번호이고 y가 위다. */
 export class PlotGrid {

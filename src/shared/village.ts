@@ -1,4 +1,5 @@
 import { MAX_STUDENTS, PLOT_D } from './constants';
+import { BOOTH, within } from './fishing';
 import type { Mover } from './movement';
 import { Block, type PlotGrid } from './plotGrid';
 
@@ -64,6 +65,7 @@ export function makeSolid(plots: PlotGrid[]): Solid {
   return (x, z) => {
     if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;
     if (x >= RIVER.minX && x <= RIVER.maxX) return true;
+    if (within({ x, z }, BOOTH)) return true;
     return blocks(x, 0, z) || blocks(x, 1, z);
   };
 }

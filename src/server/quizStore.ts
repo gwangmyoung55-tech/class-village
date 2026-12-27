@@ -6,7 +6,6 @@ import { answer, ask, NEW_QUIZ, type Origin, type QuizState, type Source } from 
 
 /** 반의 문제 설정. units를 비우면 모든 단원에서 낸다. */
 export type QuizSetup = { source: 'mix' | 'basic' | 'teacher'; units?: string[]; problems?: Problem[] };
-export type Stock = { blocks: number; bait: number };
 
 const dice = makeDice(Math.random);
 
@@ -29,16 +28,12 @@ export class QuizStore {
       CREATE TABLE quiz_setup (source TEXT NOT NULL, units TEXT NOT NULL);
       INSERT INTO quiz_setup VALUES ('mix', '[]');
     `);
-    this.sql.exec('INSERT INTO stock SELECT id, ?, ? FROM students', START_BLOCKS, START_BAIT);
+    this.sql.exec('INSERT INTO stock (student, blocks, bait) SELECT id, ?, ? FROM students', START_BLOCKS, START_BAIT);
   }
 
   configure({ source, units = [], problems = [] }: QuizSetup): void {
     this.sql.exec('UPDATE quiz_setup SET source = ?, units = ?', source, JSON.stringify(units));
     for (const p of problems) this.sql.exec('INSERT INTO problems (data) VALUES (?)', JSON.stringify(p));
-  }
-
-  stock(student: number): Stock {
-    return this.sql.exec<Stock>('SELECT blocks, bait FROM stock WHERE student = ?', student).one();
   }
 
   ask(student: number, now: number): ProblemView {

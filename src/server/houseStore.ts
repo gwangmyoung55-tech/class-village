@@ -1,5 +1,5 @@
 import { MAX_STUDENTS } from '../shared/constants';
-import { Block, PlotGrid } from '../shared/plotGrid';
+import { Block, isColor, PlotGrid } from '../shared/plotGrid';
 
 /** 놓고 부수기를 되풀이해 하루 저장 한도를 다 쓰지 못하게 한다 */
 const BURST = 60;
@@ -36,12 +36,14 @@ export class HouseStore {
     if (placing === (plot.get(x, y, z) !== Block.Empty)) return 'other';
     if (!this.takeTurn(student, now)) return 'busy';
     const old = plot.get(x, y, z);
+    // 색 블록은 색 블록으로, 기본 블록은 기본 블록으로 셈한다
+    const kind = isColor(placing ? block : old) ? 'colors' : 'blocks';
     try {
       return this.storage.transactionSync(() => {
         const paid = this.sql.exec(
           placing
-            ? 'UPDATE stock SET blocks = blocks - 1 WHERE student = ? AND blocks > 0 RETURNING blocks'
-            : 'UPDATE stock SET blocks = blocks + 1 WHERE student = ? RETURNING blocks',
+            ? `UPDATE stock SET ${kind} = ${kind} - 1 WHERE student = ? AND ${kind} > 0 RETURNING 1`
+            : `UPDATE stock SET ${kind} = ${kind} + 1 WHERE student = ? RETURNING 1`,
           student,
         );
         if (!paid.toArray().length) return 'stock';

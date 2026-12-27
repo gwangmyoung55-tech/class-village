@@ -43,6 +43,13 @@ test('블록 놓기와 집으로 가기', () => {
   const ok = { t: 'build', n: 1, x: 0, y: 9, z: 11, block: 6 };
   expect(parseClientMessage(JSON.stringify(ok))).toEqual(ok);
   expect(parseClientMessage(JSON.stringify({ ...ok, block: 0 }))).toEqual({ ...ok, block: 0 });
-  for (const bad of [{ x: 12 }, { x: -1 }, { y: 10 }, { z: 0.5 }, { z: '1' }, { block: 7 }, { block: -1 }, { n: null }])
+  for (const bad of [{ x: 12 }, { x: -1 }, { y: 10 }, { z: 0.5 }, { z: '1' }, { block: 13 }, { block: -1 }, { n: null }])
     expect(parseClientMessage(JSON.stringify({ ...ok, ...bad }))).toBeNull();
+});
+
+test('낚시와 교환', () => {
+  for (const ok of [{ t: 'cast', n: 1 }, { t: 'hook', n: 1 }, { t: 'trade', n: 2, fish: 5 }, { t: 'trade', n: 2, fish: null }])
+    expect(parseClientMessage(JSON.stringify(ok))).toEqual(ok);
+  for (const bad of [{ t: 'cast' }, { t: 'hook', n: 'a' }, { t: 'trade', n: 1 }, { t: 'trade', n: 1, fish: 6 }, { t: 'trade', n: 1, fish: -1 }, { t: 'trade', n: 1, fish: 0.5 }])
+    expect(parseClientMessage(JSON.stringify(bad))).toBeNull();
 });
