@@ -157,6 +157,7 @@ await check('운영자가 초대 코드를 만들고, 선생님이 가입해 반
 
   await click(t, '결과');
   const row = t.getByRole('row', { name: /하람/ });
+  await row.waitFor();
   assert.deepEqual(await row.getByRole('cell').allTextContents(), ['1', '0']);
   await t.getByRole('row', { name: /선생님 문제/ }).waitFor();
   assert.equal(await t.getByRole('button', { name: '마지막으로 연 뒤' }).getAttribute('aria-pressed'), 'true');

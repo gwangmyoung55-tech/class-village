@@ -14,8 +14,8 @@ export async function staff(url, path, body, token) {
   return { status: r.status, ...(text && JSON.parse(text)) };
 }
 
-export async function operator(url) {
-  const { token } = await staff(url, 'operate', { password: OPERATOR });
+export async function operator(url, password = OPERATOR) {
+  const { token } = await staff(url, 'operate', { password });
   return (path, body) => staff(url, path, body, token);
 }
 
