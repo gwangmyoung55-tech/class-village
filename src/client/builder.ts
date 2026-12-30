@@ -55,7 +55,7 @@ export class Builder {
   /** 화면에서 가리켜 짓는 중인지. 아니면 내 앞 칸에 짓는다 */
   private pointing = false;
   /** 가리킨 채 놓기 키를 누르고 있을 때 처음 닿은 면과, 지금까지 이은 칸 */
-  private stroke?: { plane: Hit; at: Cell; along?: 'x' | 'y' | 'z' };
+  private stroke?: { plane: Hit; at: Cell; to: Cell; moved: boolean; along?: 'x' | 'y' | 'z' };
   private hinted = false;
   /** 집으로 보내 달라고 하고 답을 기다리는 중. 그동안 보낸 옛 자리는 서버가 나를 되돌려 놓게 한다. */
   goingHome = false;
@@ -145,6 +145,7 @@ export class Builder {
 
   setPointing(pointing: boolean): void {
     this.pointing = pointing;
+    if (this.stroke) this.stroke.moved = true;
   }
 
   /** 톡 눌러 놓거나(한 손가락) 부순다(두 손가락). 집터를 가리키지 않았으면 false */
@@ -280,7 +281,7 @@ export class Builder {
     const plane = this.pointed();
     const at = plane && this.cellOf(plane, verb);
     if (!at) return this.act(verb, true);
-    this.stroke = { plane, at };
+    this.stroke = { plane, at, to: at, moved: false };
     this.build(at, verb, true, true);
   }
 
@@ -298,15 +299,18 @@ export class Builder {
 
   /** 누른 채 가리키는 쪽으로 한 칸씩 이어서 짓는다 */
   private paint(stroke: NonNullable<Builder['stroke']>, verb: Verb): void {
-    const hit = this.village.pick(stroke.plane);
-    if (!hit) return;
-    // 집터 밖을 가리키면 집터 끝까지 잇는다
-    const edge = (v: number, size: number) => Math.min(size - 1, Math.max(0, v));
-    const [x, y, z] = hit.cell;
-    const over = verb === 'place' ? beside(hit) : { x, y, z };
-    const to = { x: edge(over.x, PLOT_W), y: edge(over.y, PLOT_H), z: edge(over.z, PLOT_D) };
-    if (same(to, stroke.at)) return;
-    const { at } = stroke;
+    // 따라 걷느라 화면만 움직였을 때는 가리킨 칸이 바뀐 것이 아니다
+    const hit = stroke.moved ? this.village.pick(stroke.plane) : null;
+    stroke.moved = false;
+    if (hit) {
+      // 집터 밖을 가리키면 집터 끝까지 잇는다
+      const edge = (v: number, size: number) => Math.min(size - 1, Math.max(0, v));
+      const [x, y, z] = hit.cell;
+      const over = verb === 'place' ? beside(hit) : { x, y, z };
+      stroke.to = { x: edge(over.x, PLOT_W), y: edge(over.y, PLOT_H), z: edge(over.z, PLOT_D) };
+    }
+    const { at, to } = stroke;
+    if (same(to, at)) return;
     const [side] = (['x', 'y', 'z'] as const).slice().sort((a, b) => Math.abs(to[b] - at[b]) - Math.abs(to[a] - at[a]));
     // 손끝이 한 칸쯤 벗어나도 곧은 줄을 잇는다
     if (stroke.along && side !== stroke.along && Math.abs(to[side] - at[side]) < 2) return;

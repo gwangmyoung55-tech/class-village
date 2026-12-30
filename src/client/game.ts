@@ -125,7 +125,8 @@ function start(): void {
     if (!at) return;
     const { minX, maxX, minZ, maxZ } = BOOTH;
     const booth = within(at, { minX: minX - 0.6, maxX: maxX + 0.6, minZ: minZ - 0.6, maxZ: maxZ + 0.6 });
-    const river = at.x >= RIVER.minX && at.x <= RIVER.maxX;
+    // 강가에 서서 물이나 그 너머를 눌렀는지
+    const river = village.player.x < RIVER.minX ? at.x >= RIVER.minX : at.x <= RIVER.maxX;
     if (booth ? trade.prompt : river && (angler.prompt ?? giving.prompt)) actHere();
     else village.goTo(at);
   }
