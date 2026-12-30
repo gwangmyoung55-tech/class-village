@@ -50,3 +50,13 @@ test('손이 닿을 만큼만 다가간다', () => {
   expect(end).toBe('arrived');
   expect(m.x).toBeLessThan(7);
 });
+
+test('손만 닿으면 되는 곳은 집을 돌아가지 않고 앞으로만 다가간다', () => {
+  const plots = Array.from({ length: 30 }, () => new PlotGrid());
+  const o = plotOrigin(0);
+  for (let x = 1; x < 11; x++) for (let z = 1; z < 11; z++) if (x === 1 || x === 10 || z === 1 || z === 10) for (const y of [0, 1]) plots[0].set(x, y, z, Block.Wood);
+  for (const y of [0, 1]) plots[0].set(5, y, 1, Block.Door);
+  const { end, time } = go({ x: o.x + 5.5, z: o.z + 13 }, { x: o.x + 5.5, z: o.z + 8.5 }, makeSolid(plots), 3.5);
+  expect(end).toBe('arrived');
+  expect(time).toBeLessThan(1);
+});

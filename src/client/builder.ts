@@ -55,7 +55,7 @@ export class Builder {
   /** 화면에서 가리켜 짓는 중인지. 아니면 내 앞 칸에 짓는다 */
   private pointing = false;
   /** 가리킨 채 놓기 키를 누르고 있을 때 처음 닿은 면과, 지금까지 이은 칸 */
-  private stroke?: { plane: Hit; at: Cell; to: Cell; moved: boolean; along?: 'x' | 'y' | 'z' };
+  private stroke?: { verb: Verb; plane: Hit; at: Cell; to: Cell; moved: boolean; blocked?: boolean; along?: 'x' | 'y' | 'z' };
   private hinted = false;
   /** 집으로 보내 달라고 하고 답을 기다리는 중. 그동안 보낸 옛 자리는 서버가 나를 되돌려 놓게 한다. */
   goingHome = false;
@@ -79,8 +79,8 @@ export class Builder {
     this.onClick(el('home'), () => this.goHome());
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', (e) => {
+      if (this.held.get(e.code) === this.stroke?.verb) this.stroke = undefined;
       this.held.delete(e.code);
-      this.stroke = undefined;
     });
     window.addEventListener('blur', () => this.held.clear());
     this.show(BASIC);
@@ -155,7 +155,7 @@ export class Builder {
     const verb = second ? 'remove' : 'place';
     const cell = this.cellOf(hit, verb);
     if (cell) this.build(cell, verb, true, true);
-    else this.notify(second ? '부술 블록을 가리켜 보세요' : '우리 집터 안에만 놓을 수 있어요');
+    else this.explainNoCell(verb);
     return true;
   }
 
@@ -170,8 +170,9 @@ export class Builder {
     this.bar.hidden = !near;
     const verb = [...this.held.values()].at(-1);
     if (near && verb && now - this.actedAt >= HOLD_EVERY_MS) {
-      if (this.stroke) this.paint(this.stroke, verb);
-      else this.act(verb, false);
+      if (this.stroke) this.paint(this.stroke);
+      // 가리키고 있는데 이을 면이 없으면, 보이지 않는 내 앞 칸을 건드리지 않는다
+      else if (!this.pointed()) this.act(verb, false);
     }
     const hit = near ? this.pointed() : null;
     const cell = hit ? this.cellOf(hit, 'place') : near ? this.target() : null;
@@ -261,6 +262,7 @@ export class Builder {
   private goHome(): void {
     if (this.goingHome) return;
     this.held.clear();
+    this.village.halt();
     this.raise(-PLOT_H);
     this.send({ t: 'home' });
     this.goingHome = true;
@@ -279,10 +281,15 @@ export class Builder {
     this.lastCell = undefined;
     this.stroke = undefined;
     const plane = this.pointed();
-    const at = plane && this.cellOf(plane, verb);
-    if (!at) return this.act(verb, true);
-    this.stroke = { plane, at, to: at, moved: false };
+    if (!plane) return this.act(verb, true);
+    const at = this.cellOf(plane, verb);
+    if (!at) return this.explainNoCell(verb);
+    this.stroke = { verb, plane, at, to: at, moved: false };
     this.build(at, verb, true, true);
+  }
+
+  private explainNoCell(verb: Verb): void {
+    this.notify(verb === 'remove' ? '부술 블록을 가리켜 보세요' : '우리 집터 안에만 놓을 수 있어요');
   }
 
   /** 가리킨 내 집터의 칸 */
@@ -298,9 +305,11 @@ export class Builder {
   }
 
   /** 누른 채 가리키는 쪽으로 한 칸씩 이어서 짓는다 */
-  private paint(stroke: NonNullable<Builder['stroke']>, verb: Verb): void {
+  private paint(stroke: NonNullable<Builder['stroke']>): void {
+    const { verb } = stroke;
     // 따라 걷느라 화면만 움직였을 때는 가리킨 칸이 바뀐 것이 아니다
     const hit = stroke.moved ? this.village.pick(stroke.plane) : null;
+    if (stroke.moved) stroke.blocked = false;
     stroke.moved = false;
     if (hit) {
       // 집터 밖을 가리키면 집터 끝까지 잇는다
@@ -318,7 +327,8 @@ export class Builder {
     const next = { ...at, [side]: at[side] + Math.sign(to[side] - at[side]) };
     // 손이 닿지 않으면 따라가며 잇는다
     if (this.distance(next) > ARM) {
-      if (!this.village.isGoing) this.village.goTo(this.middle(next), ARM - 0.4, () => {});
+      if (!this.village.isGoing && !stroke.blocked)
+        this.village.goTo(this.middle(next), ARM - 0.4, () => {}, () => (stroke.blocked = true));
       return;
     }
     stroke.at = next;
@@ -341,6 +351,7 @@ export class Builder {
 
   /** walk이면 손이 닿지 않을 때 다가가서 짓는다 */
   private build(cell: Cell, verb: Verb, explain: boolean, walk: boolean): void {
+    if (this.goingHome) return;
     const old = this.village.house(this.me).get(cell.x, cell.y, cell.z);
     const block = verb === 'place' ? this.palette[this.kind][0] : Block.Empty;
     if ((block === Block.Empty) === (old === Block.Empty)) {
@@ -352,7 +363,7 @@ export class Builder {
     const { player } = this.village;
     const middle = this.middle(cell);
     if (this.distance(cell) > ARM) {
-      if (walk) this.village.goTo(middle, ARM - 0.4, () => this.build(cell, verb, explain, false));
+      if (walk) this.village.goTo(middle, ARM - 0.4, () => this.build(cell, verb, explain, false), () => this.notify('손이 닿지 않아요. 더 가까운 데서 해 보세요'));
       return;
     }
     if (block !== Block.Empty && block !== Block.Door && cell.y <= 1 && overlaps(player, this.me, cell)) {

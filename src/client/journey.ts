@@ -16,7 +16,7 @@ export class Journey {
 
   /** near보다 가까워지면 다 온 것으로 친다 */
   constructor(player: Mover, readonly to: At, private readonly solid: Solid, private readonly near = 0) {
-    this.path = findPath(player, to, solid);
+    this.path = findPath(player, to, solid, near);
     this.from = player;
   }
 
@@ -31,7 +31,7 @@ export class Journey {
       if (this.retried) return 'stuck';
       this.retried = true;
       this.still = 0;
-      this.path = findPath(m, this.to, this.solid);
+      this.path = findPath(m, this.to, this.solid, this.near);
     }
     // 곧게 갈 수 있는 데까지는 모퉁이를 거치지 않는다
     while (this.path.length > 1 && isClear(m, this.path[1], this.solid)) this.path.shift();

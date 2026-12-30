@@ -47,8 +47,8 @@ export type Village = {
   pick(plane?: Hit): Hit | null;
   /** 가리킨 땅. 집을 가리켰으면 그 앞 */
   pointedGround(): At | null;
-  /** 그곳까지 걸어간다. 방향키를 누르면 그만둔다. near보다 가까워지면 다 온 것으로 치고 done을 부른다 */
-  goTo(to: At, near?: number, done?: () => void): void;
+  /** 그곳까지 걸어간다. 방향키를 누르면 그만둔다. near보다 가까워지면 다 온 것으로 치고 done을, 갈 수 없으면 failed를 부른다 */
+  goTo(to: At, near?: number, done?: () => void, failed?: () => void): void;
   /** 톡 누른 곳으로 걸어가는 중인지 */
   readonly isGoing: boolean;
   /** 걸어가던 것을 그만둔다 */
@@ -201,7 +201,7 @@ export function createVillage(
   let target: Target | null = null;
   let buildLevel: number | null = null;
   let pointer: { x: number; y: number } | null = null;
-  let journey: { walk: Journey; done?: () => void } | null = null;
+  let journey: { walk: Journey; done?: () => void; failed?: () => void } | null = null;
 
   /** 가리키는 자리로 뻗은 눈길. 마을 좌표 */
   const caster = new THREE.Raycaster();
@@ -220,9 +220,9 @@ export function createVillage(
     }
     const next = journey.walk.next(player, dt);
     if (typeof next === 'number') return { ahead: 0, right: 0, toward: next };
-    const { done } = journey;
+    const { done, failed } = journey;
     village.halt();
-    if (next === 'arrived') done?.();
+    (next === 'arrived' ? done : failed)?.();
     return stick;
   }
 
@@ -313,8 +313,8 @@ export function createVillage(
       return { x: player.x + x / flat, z: player.z + z / flat };
     },
 
-    goTo(to, near, done) {
-      journey = { walk: new Journey(player, to, solid, near), done };
+    goTo(to, near, done, failed) {
+      journey = { walk: new Journey(player, to, solid, near), done, failed };
       goalMark.show(done ? null : to);
     },
 

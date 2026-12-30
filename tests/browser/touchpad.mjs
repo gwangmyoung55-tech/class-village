@@ -176,6 +176,26 @@ run('교환대와 강을 톡 누르면 창이 열리고 낚싯줄을 던진다',
   await page.getByText(/를 잡았어요!/).waitFor();
 }),
 
+run('빈 땅을 가리키고 X를 눌러도 내 앞의 블록이 부서지지 않고, 이어 놓다가 E를 눌러도 엉뚱한 곳에 놓이지 않는다', async (page) => {
+  await home(page);
+  await page.keyboard.press('Space'); // 내 앞 칸
+  await count(page, 1);
+  await page.mouse.move(800, 350);
+  await page.mouse.move(800, 340, { steps: 3 });
+  await page.keyboard.press('KeyX');
+  await page.getByText('부술 블록을 가리켜 보세요').waitFor();
+  assert.equal((await blocks(page)).join(), '3,0,11');
+  await page.keyboard.down('Space');
+  await count(page, 2);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(400);
+  assert.equal((await blocks(page)).length, 2);
+  await page.mouse.move(900, 340, { steps: 8 });
+  await page.waitForTimeout(800);
+  await page.keyboard.up('Space');
+  assert.ok((await blocks(page)).length > 2, '이어지지 않음');
+}),
+
 run('조작법 창을 열고 닫을 수 있고, 그동안은 톡 눌러도 걷지 않는다', async (page) => {
   await page.getByRole('button', { name: '조작법' }).click();
   await page.getByRole('dialog', { name: '조작법' }).waitFor();
