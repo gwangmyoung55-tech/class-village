@@ -36,7 +36,8 @@ await Promise.all([
     assert.deepEqual([no.block, no.reason], [1, 'other']);
     build(a, 3, 0, 11, 0);
     build(a, 3, 0, 11, 0); // 빈 칸 부수기
-    await settle();
+    await answered(a);
+    await b.wait('built', (m) => m.cells.some((c) => c[4] === 0));
     assert.equal(blocks(a), 20);
     assert.deepEqual(cellsOf(b).at(-1), [0, 3, 0, 11, 0]);
     // 문과 높은 곳도 된다
