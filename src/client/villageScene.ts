@@ -302,7 +302,7 @@ export function createVillage(
       const at = new THREE.Vector3();
       for (let far = 0; far < FARTHEST_TAP; far += 0.1) {
         ray.at(far, at);
-        if (at.y <= 0 || houseAt(at.x, at.y, at.z)) {
+        if (at.y <= 0 || blockAt(at.x, at.y, at.z)) {
           ray.at(Math.max(0, far - 0.4), at);
           return { x: at.x, z: at.z };
         }
