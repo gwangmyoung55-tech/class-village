@@ -1,17 +1,21 @@
+import { within } from '../shared/area';
 import { isOpen, type Bridge } from '../shared/bridge';
+import { BOOTH } from '../shared/fishing';
 import type { Mover } from '../shared/movement';
 import { PlotGrid } from '../shared/plotGrid';
 import { PHRASES, type ByeReason, type ClientMessage, type ServerMessage } from '../shared/protocol';
+import { RIVER } from '../shared/village';
 import { Angler } from './angler';
 import { BridgePanel } from './bridgePanel';
 import { Builder } from './builder';
 import { ClosingClock } from './closing';
 import { Connection } from './connection';
 import './game.css';
+import { listenGestures } from './gestures';
 import { Keyboard } from './keyboard';
 import { Login, type Session } from './login';
-import { lookAround } from './lookAround';
 import { makeNotice } from './notice';
+import { Panel } from './panel';
 import './panels.css';
 import { phraseBar } from './phraseBar';
 import { QuizPanel } from './quizPanel';
@@ -66,8 +70,10 @@ function start(): void {
   let lost = false;
   let troubleTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online && !trade.isOpen && !giving.isOpen);
-  const isPlaying = () => screen === 'playing' && online && !quiz.isOpen && !trade.isOpen && !giving.isOpen;
+  const help = new Panel('help');
+  const isPanelOpen = () => help.isOpen || quiz.isOpen || trade.isOpen || giving.isOpen;
+  const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online && !isPanelOpen());
+  const isPlaying = () => screen === 'playing' && online && !isPanelOpen();
   const notify = makeNotice(el('notice'));
   /** 서버가 지금 자리를 알고 셈하게 한다 */
   const act = (m: ClientMessage) => {
@@ -104,9 +110,34 @@ function start(): void {
     el('activity').classList.toggle('now', angler.isBiting);
     if (text && el('activity-text').textContent !== text) el('activity-text').textContent = text;
   }
-  const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen && !trade.isOpen && !giving.isOpen);
+  const keyboard = new Keyboard(window, () => screen === 'playing' && !isPanelOpen());
 
-  lookAround(canvas, isPlaying, village.lookAround);
+  el('help-open').onclick = () => {
+    if (isPlaying()) help.open();
+  };
+
+  /** 톡 누른 곳에 따라 낚거나, 짓거나, 창을 열거나, 걸어간다 */
+  function tap(second: boolean): void {
+    if (builder.goingHome) return;
+    if (angler.isOut) return void actHere();
+    if (builder.tap(second) || second) return;
+    const at = village.pointedGround();
+    if (!at) return;
+    const { minX, maxX, minZ, maxZ } = BOOTH;
+    const booth = within(at, { minX: minX - 0.6, maxX: maxX + 0.6, minZ: minZ - 0.6, maxZ: maxZ + 0.6 });
+    const river = at.x >= RIVER.minX && at.x <= RIVER.maxX;
+    if (booth ? trade.prompt : river && (angler.prompt ?? giving.prompt)) actHere();
+    else village.goTo(at);
+  }
+  listenGestures(canvas, () => screen === 'playing', isPlaying, {
+    turn: village.lookAround,
+    zoom: village.zoom,
+    point(at) {
+      village.pointAt(at);
+      builder.setPointing(at !== null);
+    },
+    tap,
+  });
 
   /** 짓던 다리가 완성되면 함께 축하한다. 문제나 다른 창을 가리지 않도록 창을 닫을 때까지 기다린다. 끊긴 사이에 완성되었어도 다시 이어지면 본다. */
   function setBridge(next: Bridge): void {
@@ -168,6 +199,7 @@ function start(): void {
     angler.reset();
     trade.close();
     giving.close();
+    help.close();
     bridge = undefined;
     hideCheer();
     clock.clear();
@@ -258,6 +290,7 @@ function start(): void {
     angler.reset();
     trade.close();
     giving.close();
+    help.close();
     bridge = undefined;
     hideCheer();
     clock.clear();
@@ -289,11 +322,15 @@ function start(): void {
     village.setPeople(others);
     // 막아 둔 동안 톡 누른 키가 남지 않도록 언제나 읽는다
     const stick = keyboard.read();
+    if (!playing) village.halt();
+    // 걷기 시작하면 다시 내 앞 칸에 짓는다
+    if (stick.ahead !== 0 || stick.right !== 0) builder.setPointing(false);
     const input = playing && !builder.goingHome ? { ...stick, keepFacing: builder.keepsFacing } : STILL;
     // 줄을 던져 둔 동안 돌아서면 찌가 보이지 않으므로 강을 본 채 앞뒤로만 걷는다
     village.update(dt, angler.isOut ? { ...input, right: 0, keepFacing: true } : input);
     angler.update(now, playing && !builder.goingHome);
     builder.update(now);
+    canvas.style.cursor = playing && builder.isPointing ? 'crosshair' : '';
     showActivity();
     if (cheerSoon && playing) cheer();
     const { chip, warning } = clock.read(now);

@@ -93,3 +93,16 @@ test('여러 바퀴 돈 뒤 집으로 가도 카메라가 빙빙 돌지 않는�
   expect(p.x).toBeCloseTo(0);
   expect(p.z).toBeCloseTo(5);
 });
+
+test('벌리고 오므리면 부드럽게 다가가고 멀어지되 끝이 있다', () => {
+  const cam = new FollowCamera(player);
+  cam.zoomBy(5);
+  const first = cam.update(player, 1 / 60, clear);
+  expect(first.z).toBeLessThan(7);
+  let p = first;
+  for (let i = 0; i < 120; i++) p = cam.update(player, 1 / 60, clear);
+  expect(p.z).toBeCloseTo(11, 1);
+  cam.zoomBy(-9);
+  for (let i = 0; i < 120; i++) p = cam.update(player, 1 / 60, clear);
+  expect(p.z).toBeCloseTo(2.75, 1);
+});

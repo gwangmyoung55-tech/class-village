@@ -72,6 +72,7 @@
           <div id="closing" hidden></div>
         </div>
         <div class="group">
+          <button type="button" id="help-open" aria-label="조작법">?</button>
           <button type="button" id="home"><kbd>H</kbd> 우리 집</button>
           <button type="button" id="quiz-open" class="main"><kbd>P</kbd> 문제 풀기</button>
           <button type="button" id="quit">나가기</button>
@@ -115,6 +116,31 @@
           <button type="button" id="give-5">5개 보태기</button>
           <button type="button" id="give-10" class="main"></button>
           <button type="button" id="give-close"><kbd>Esc</kbd> 마을로</button>
+        </div>
+      </section>
+      <section id="help" class="panel" role="dialog" aria-modal="true" aria-labelledby="help-title" tabindex="-1" hidden>
+        <h1 id="help-title">조작법</h1>
+        <h2>터치패드</h2>
+        <table>
+          <tbody>
+            <tr><th scope="row">톡 누르기</th><td>그곳으로 걸어가기, 우리 집터에서는 블록 놓기</td></tr>
+            <tr><th scope="row">두 손가락으로 톡</th><td>가리킨 블록 부수기</td></tr>
+            <tr><th scope="row">두 손가락으로 밀기</th><td>둘러보기</td></tr>
+            <tr><th scope="row">벌리기, 오므리기</th><td>가까이 보기, 멀리 보기</td></tr>
+          </tbody>
+        </table>
+        <h2>키보드</h2>
+        <table>
+          <tbody>
+            <tr><th scope="row">방향키</th><td>누른 쪽으로 걷기</td></tr>
+            <tr><th scope="row">Space, X</th><td>놓기, 부수기. 누른 채 가리키는 곳을 옮기면 이어져요</td></tr>
+            <tr><th scope="row">Q, E, C</th><td>블록 고르기, 색 블록으로 바꾸기</td></tr>
+            <tr><th scope="row">Z</th><td>화면을 등 뒤로 옮기기</td></tr>
+          </tbody>
+        </table>
+        <p id="help-status" role="status"></p>
+        <div class="buttons">
+          <button type="button" id="help-close" class="main"><kbd>Esc</kbd> 마을로</button>
         </div>
       </section>
       <section id="quiz" class="panel" role="dialog" aria-modal="true" aria-labelledby="quiz-unit" tabindex="-1" hidden>

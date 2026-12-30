@@ -6,6 +6,7 @@ import { FAR_BANK, isOpen, type Bridge } from '../shared/bridge';
 import { BOOTH } from '../shared/fishing';
 import { stepMover, type Mover, type Step } from '../shared/movement';
 import { isNearPlot } from '../shared/build';
+import { pick, pickOnPlane, type Hit, type Ray } from '../shared/pick';
 import { Block, type PlotGrid } from '../shared/plotGrid';
 import type { Look, PlotSign } from '../shared/protocol';
 import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD, type BlockAt } from '../shared/village';
@@ -16,6 +17,8 @@ import { BlockEffects } from './blockEffects';
 import { BridgeModel } from './bridgeModel';
 import { Confetti } from './confetti';
 import { FollowCamera } from './followCamera';
+import { GoalMark } from './goalMark';
+import { Journey } from './journey';
 import { NameTags } from './nameTags';
 import { buildPlotMesh } from './plotMesh';
 import { BOOTH_TOP, BridgeSign, places, Tackle, type Float } from './places';
@@ -26,6 +29,8 @@ import { Walker, type Stick } from './walker';
 /** 놓거나 부술 칸. block은 지금 고른 블록 */
 export type Target = { x: number; y: number; z: number; block: Block };
 
+type At = { x: number; z: number };
+
 export type Village = {
   readonly player: Mover;
   /** 화면을 기준으로 누른 쪽으로 걷는다. 속도 시험의 자동 조종은 걸음을 바로 정한다. */
@@ -34,6 +39,22 @@ export type Village = {
   lookFromBehind(): void;
   /** 끌어서 둘러본다 */
   lookAround(turn: number, rise: number): void;
+  /** 0보다 크면 카메라가 멀어진다 */
+  zoom(by: number): void;
+  /** 화면에서 가리키는 자리(픽셀) */
+  pointAt(at: { x: number; y: number } | null): void;
+  /** 가리킨 내 집터의 칸. plane을 주면 그 면을 넓게 편 평면에서 찾는다 */
+  pick(plane?: Hit): Hit | null;
+  /** 가리킨 땅. 집을 가리켰으면 그 앞 */
+  pointedGround(): At | null;
+  /** 그곳까지 걸어간다. 방향키를 누르면 그만둔다. near보다 가까워지면 다 온 것으로 치고 done을 부른다 */
+  goTo(to: At, near?: number, done?: () => void): void;
+  /** 톡 누른 곳으로 걸어가는 중인지 */
+  readonly isGoing: boolean;
+  /** 걸어가던 것을 그만둔다 */
+  halt(): void;
+  /** 서 있으면 그쪽을 본다 */
+  face(to: At): void;
   /** 다른 자리로 옮겨 세운다 */
   put(player: Mover): void;
   render(): void;
@@ -60,6 +81,8 @@ export type Village = {
   feel(x: number, y: number, z: number, placed: Block, broken: Block): void;
   /** 내 집터에서 반짝일 칸 */
   setTarget(target: Target | null): void;
+  /** 짓는 높이만큼 카메라를 올린다. 짓지 않으면 null */
+  setBuildLevel(level: number | null): void;
   /** 내 낚싯줄의 찌 */
   setFloat(float: Float): void;
   /** 잡은 물고기가 튀어 오른다 */
@@ -82,6 +105,9 @@ const TREES = 80;
 const REBUILDS_PER_FRAME = 2;
 /** 지을 때는 놓일 자리가 캐릭터에 가리지 않게 카메라를 조금 올린다 */
 const BUILD_VIEW = 2.5;
+/** 이 안에서 가리킨 땅을 찾는다 */
+const FARTHEST_TAP = 60;
+const FAR_WALK = 25;
 /** 집터에서 이만큼 떨어진 데까지는 집을 짓는 것으로 보고 곧게 걷는다 */
 const BUILD_AROUND = 1.5;
 /** 블록 그림에서 이보다 옅은 곳은 유리다 */
@@ -113,9 +139,10 @@ export function createVillage(
   const bridgeSign = new BridgeSign();
   const confetti = new Confetti();
   const effects = new BlockEffects();
+  const goalMark = new GoalMark();
   // 속도 시험에서는 가장 무거운 완성된 다리를 그린다
   bridge.show(crowd ? { given: 1, need: 1 } : { given: 0, need: 0 });
-  scene.add(ground(), bridge.object, bridgeSign.object, places(), tackle.object, confetti.object, effects.object, ...trees());
+  scene.add(ground(), bridge.object, bridgeSign.object, places(), tackle.object, confetti.object, effects.object, goalMark.object, ...trees());
   const art = new THREE.CanvasTexture(drawBlockArt());
   art.colorSpace = THREE.SRGBColorSpace;
   art.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
@@ -172,6 +199,32 @@ export function createVillage(
   let others: DrawnPerson[] = [];
   let scale = 1;
   let target: Target | null = null;
+  let buildLevel: number | null = null;
+  let pointer: { x: number; y: number } | null = null;
+  let journey: { walk: Journey; done?: () => void } | null = null;
+
+  /** 가리키는 자리로 뻗은 눈길. 마을 좌표 */
+  const caster = new THREE.Raycaster();
+  function sight(): THREE.Ray | null {
+    if (!pointer) return null;
+    camera.updateMatrixWorld();
+    caster.setFromCamera(new THREE.Vector2((pointer.x / window.innerWidth) * 2 - 1, 1 - (pointer.y / window.innerHeight) * 2), camera);
+    return caster.ray;
+  }
+  /** 톡 누른 곳으로 걷는 중이면 갈 방향을 더한다 */
+  function guide(stick: Stick, dt: number): Stick {
+    if (!journey) return stick;
+    if (stick.ahead !== 0 || stick.right !== 0) {
+      village.halt();
+      return stick;
+    }
+    const next = journey.walk.next(player, dt);
+    if (typeof next === 'number') return { ahead: 0, right: 0, toward: next };
+    const { done } = journey;
+    village.halt();
+    if (next === 'arrived') done?.();
+    return stick;
+  }
 
   const village: Village = {
     get player() {
@@ -186,7 +239,7 @@ export function createVillage(
         player = stepMover(before, input, dt, solid);
         follow.center(player.heading);
       } else {
-        player = walker.step(before, input, follow.view, building, dt, solid);
+        player = walker.step(before, guide(input, dt), follow.view, building, dt, solid);
         if (walker.going !== undefined) follow.trail(walker.going, dt, building);
       }
       const now = player;
@@ -201,9 +254,10 @@ export function createVillage(
       tackle.update(dt, now);
       confetti.update(dt, now);
       effects.update(dt);
+      goalMark.update(dt);
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
-      const lift = target && !underRoof(now) ? target.y + BUILD_VIEW : 0;
+      const lift = buildLevel !== null && !underRoof(now) ? buildLevel + BUILD_VIEW : 0;
       const eye = follow.update(now, dt, blockAt, lift);
       star.visible = !follow.insideHead;
       if (follow.insideHead) people.hideBody(me);
@@ -226,7 +280,55 @@ export function createVillage(
     put(next) {
       player = { x: next.x, z: next.z, heading: next.heading };
       walker.stop();
+      village.halt();
     },
+
+    zoom: (by) => follow.zoomBy(by),
+    pointAt(at) {
+      pointer = at;
+    },
+
+    pick(plane) {
+      const ray = sight();
+      if (!ray) return null;
+      const o = plotOrigin(me);
+      const local: Ray = { from: [ray.origin.x - o.x, ray.origin.y, ray.origin.z - o.z], to: ray.direction.toArray() };
+      return plane ? pickOnPlane(local, plane) : pick(plots[me], local);
+    },
+
+    pointedGround() {
+      const ray = sight();
+      if (!ray) return null;
+      const at = new THREE.Vector3();
+      for (let far = 0; far < FARTHEST_TAP; far += 0.1) {
+        ray.at(far, at);
+        if (at.y <= 0 || houseAt(at.x, at.y, at.z)) {
+          ray.at(Math.max(0, far - 0.4), at);
+          return { x: at.x, z: at.z };
+        }
+      }
+      // 하늘이나 아주 먼 곳을 누르면 그쪽으로 걸어간다
+      const { x, z } = ray.direction;
+      const flat = Math.hypot(x, z) / FAR_WALK;
+      return { x: player.x + x / flat, z: player.z + z / flat };
+    },
+
+    goTo(to, near, done) {
+      journey = { walk: new Journey(player, to, solid, near), done };
+      goalMark.show(done ? null : to);
+    },
+
+    get isGoing() {
+      return journey !== null;
+    },
+
+    halt() {
+      journey = null;
+      goalMark.show(null);
+    },
+
+    face: (to) => walker.face(Math.atan2(to.x - player.x, -(to.z - player.z))),
+
 
     lookFromBehind: () => follow.center(player.heading),
     lookAround(turn, rise) {
@@ -336,6 +438,10 @@ export function createVillage(
     },
 
     celebrate: () => confetti.start(),
+
+    setBuildLevel(level) {
+      buildLevel = level;
+    },
 
     setTarget(next) {
       target = next;

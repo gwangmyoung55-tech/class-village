@@ -1,7 +1,7 @@
 import { MAX_STUDENTS } from '../shared/constants';
 import { sampleHouse } from '../shared/sampleHouse';
 import { Keyboard } from './keyboard';
-import { lookAround } from './lookAround';
+import { listenGestures } from './gestures';
 import { verdict, type SpeedResult, type Verdict } from './speedMeter';
 import { SpeedTest } from './speedTest';
 import './panels.css';
@@ -108,7 +108,15 @@ function start(): void {
     show('lost');
   });
 
-  lookAround(canvas, () => walking, village.lookAround);
+  listenGestures(canvas, () => walking, () => walking, {
+    turn: village.lookAround,
+    zoom: village.zoom,
+    point: village.pointAt,
+    tap() {
+      const at = village.pointedGround();
+      if (at) village.goTo(at);
+    },
+  });
 
   let last = performance.now();
   requestAnimationFrame(function loop(now) {

@@ -7,6 +7,10 @@ body {
   color: #27314a;
   font-family: 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
 }
+html {
+  /* 두 손가락으로 옆으로 밀어도 이전 페이지로 가지 않는다 */
+  overscroll-behavior: none;
+}
 canvas {
   display: block;
   touch-action: none;

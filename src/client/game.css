@@ -111,6 +111,7 @@ legend {
   gap: 8px;
 }
 #phrases button,
+#help-open,
 #quit,
 #home,
 #quiz-open {

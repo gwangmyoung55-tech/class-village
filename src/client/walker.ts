@@ -1,8 +1,8 @@
 import { MAX_DT, nearestQuarter, stepMover, turnTo, type Mover } from '../shared/movement';
 import type { Solid } from '../shared/village';
 
-/** 화면을 기준으로 누른 쪽. 각 값은 -1에서 1. keepFacing이면 몸을 돌리지 않고 옆걸음과 뒷걸음을 한다. */
-export type Stick = { ahead: number; right: number; keepFacing?: boolean };
+/** 화면을 기준으로 누른 쪽. 각 값은 -1에서 1. keepFacing이면 몸을 돌리지 않고 옆걸음과 뒷걸음을 한다. toward는 톡 누른 곳으로 걸어갈 때 화면과 상관없이 갈 방향 */
+export type Stick = { ahead: number; right: number; keepFacing?: boolean; toward?: number };
 
 /** 1초에 도는 각도. 반 바퀴에 0.22초쯤 걸린다. */
 const TURN_SPEED = 14;
@@ -40,21 +40,26 @@ export class Walker {
     this.aim = this.course = this.going = undefined;
   }
 
+  /** 서 있으면 그쪽을 본다 */
+  face(heading: number): void {
+    if (this.held === 0) this.aim = heading;
+  }
+
   /** 걷는 동안 화면을 끌어 돌리면 걷는 쪽도 함께 돈다 */
   swing(turn: number): void {
     this.from.view += turn;
   }
 
   /** view는 카메라가 보는 방향. straight면 카메라가 비뚤어도 집의 가로세로에 맞춰 걷는다. */
-  step(m: Mover, { ahead, right, keepFacing = false }: Stick, view: number, straight: boolean, dt: number, solid: Solid): Mover {
+  step(m: Mover, { ahead, right, keepFacing = false, toward }: Stick, view: number, straight: boolean, dt: number, solid: Solid): Mover {
     const time = Math.min(dt, MAX_DT);
-    const pressed = ahead !== 0 || right !== 0;
+    const pressed = ahead !== 0 || right !== 0 || toward !== undefined;
     let walking = false;
     if (pressed) {
       this.point(ahead, right, view, time);
       const { from } = this;
-      const want = (straight ? nearestQuarter(from.view) : from.view) + Math.atan2(from.right, from.ahead);
-      if (this.held === 0) this.turnFirst = !keepFacing && this.pace === 0 && Math.abs(turnTo(m.heading, want)) > FACING;
+      const want = toward ?? (straight ? nearestQuarter(from.view) : from.view) + Math.atan2(from.right, from.ahead);
+      if (this.held === 0) this.turnFirst = !keepFacing && toward === undefined && this.pace === 0 && Math.abs(turnTo(m.heading, want)) > FACING;
       if (!keepFacing) this.aim = want;
       this.course = keepFacing ? want : undefined;
       walking = !this.turnFirst || this.held >= TAP_SECONDS;

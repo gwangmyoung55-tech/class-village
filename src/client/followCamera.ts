@@ -12,6 +12,8 @@ const TRAIL_SPEED = 1.5;
 const TOWARD_ME = 2.6;
 const TILT = { min: -1.6, max: 4 };
 const TILT_RATE = 1.5;
+const ZOOM = { min: 0.55, max: 2.2 };
+const ZOOM_RATE = 14;
 const RETURN_RATE = 3;
 const LIFT_RATE = 4;
 const STEP = 0.02;
@@ -25,6 +27,9 @@ export class FollowCamera {
   private goal?: number;
   /** 끌어서 위아래로 옮긴 만큼 */
   private tilt = 0;
+  /** 멀고 가까운 정도. 1이 보통 */
+  private zoom = 1;
+  private wanted = 1;
   private reach = 1;
   /** 높은 곳에 지을 때 더 올라간 만큼 */
   lift = 0;
@@ -50,6 +55,11 @@ export class FollowCamera {
     this.tilt = Math.min(TILT.max, Math.max(TILT.min, this.tilt + rise));
   }
 
+  /** 0보다 크면 멀어진다 */
+  zoomBy(by: number): void {
+    this.wanted = Math.min(ZOOM.max, Math.max(ZOOM.min, this.wanted * Math.exp(by)));
+  }
+
   /** 그 방향을 보는 캐릭터의 등 뒤로 간다 */
   center(heading: number): void {
     this.goal = heading;
@@ -71,6 +81,7 @@ export class FollowCamera {
       this.heading += turn * (1 - Math.exp(-CENTER_RATE * dt));
       if (Math.abs(turn) < 0.01) this.goal = undefined;
     }
+    this.zoom += (this.wanted - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
     this.lift += (lift - this.lift) * (1 - Math.exp(-LIFT_RATE * dt));
     const open = this.openReach(player, blockAt);
     const eased = this.reach + (1 - this.reach) * (1 - Math.exp(-RETURN_RATE * dt));
@@ -89,10 +100,11 @@ export class FollowCamera {
   }
 
   private at(player: Mover, reach: number): { x: number; y: number; z: number } {
+    const back = BACK * this.zoom * reach;
     return {
-      x: player.x - Math.sin(this.heading) * BACK * reach,
-      y: EYE + (UP + this.lift + this.tilt - EYE) * reach,
-      z: player.z + Math.cos(this.heading) * BACK * reach,
+      x: player.x - Math.sin(this.heading) * back,
+      y: EYE + ((UP - EYE) * this.zoom + this.lift + this.tilt) * reach,
+      z: player.z + Math.cos(this.heading) * back,
     };
   }
 }
