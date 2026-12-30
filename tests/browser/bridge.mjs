@@ -99,7 +99,11 @@ await Promise.all([
     await hold(page, 'ArrowUp', () => window.__village.player.x > 56);
     await shot(page, 'crossing');
     await hold(page, 'ArrowUp', () => window.__village.player.x > 60.8);
-    await hold(page, 'ArrowLeft', () => window.__village.player.heading < 0.05);
+    // 톡 눌러 돌아서고, 화면을 등 뒤로 옮긴 뒤 걷는다
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => window.__village.player.heading < 0.05);
+    await page.keyboard.press('KeyZ');
+    await page.waitForTimeout(1200);
     await hold(page, 'ArrowUp', () => window.__village.player.z < -6);
     await prompt(page, '낚싯줄 던지기');
     await page.keyboard.press('Space');

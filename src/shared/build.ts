@@ -33,7 +33,7 @@ export function targetCell(m: Mover, plot: number): Cell | null {
 /** 집 짓기 막대가 나오는 집터 둘레의 너비. 다른 일을 하는 자리와 겹치면 안 된다. */
 const NEAR = 3;
 
-export function isNearPlot({ x, z }: { x: number; z: number }, plot: number): boolean {
+export function isNearPlot({ x, z }: { x: number; z: number }, plot: number, near = NEAR): boolean {
   const o = plotOrigin(plot);
-  return x > o.x - NEAR && x < o.x + PLOT_W + NEAR && z > o.z - NEAR && z < o.z + PLOT_D + NEAR;
+  return x > o.x - near && x < o.x + PLOT_W + near && z > o.z - near && z < o.z + PLOT_D + near;
 }

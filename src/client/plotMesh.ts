@@ -1,38 +1,21 @@
 import { PLOT_D, PLOT_H, PLOT_W } from '../shared/constants';
 import { Block, type PlotGrid } from '../shared/plotGrid';
+import { DOOR_UPPER, tileUv } from './blockArt';
 
 export type PlotMesh = {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
+  uvs: Float32Array;
+  /** 앞쪽은 막힌 블록, clearFrom부터는 뒤가 비치는 블록 */
   indices: Uint32Array;
+  clearFrom: number;
 };
 
-/** 블록마다의 대표 색 */
-export const BLOCK_COLORS: Record<Block, number> = {
-  [Block.Empty]: 0x000000,
-  [Block.Wood]: 0xd9a866,
-  [Block.Stone]: 0xc4c0b8,
-  [Block.Dirt]: 0xc9694a,
-  [Block.Glass]: 0x9fd8ec,
-  [Block.Door]: 0x9a6340,
-  [Block.Window]: 0xfaf3e6,
-  [Block.Red]: 0xe0483e,
-  [Block.Yellow]: 0xffcf3f,
-  [Block.Green]: 0x3fa65a,
-  [Block.Blue]: 0x3f7fe0,
-  [Block.Purple]: 0x8a5cc7,
-  [Block.Pink]: 0xf58ab3,
-};
-
-/** 옆면 위에 덧그리는 네모: 왼쪽, 아래, 오른쪽, 위, 색 */
-type Patch = [left: number, bottom: number, right: number, top: number, color: number];
-const PATCHES: Partial<Record<Block, Patch[]>> = {
-  [Block.Window]: [[0.1, 0.1, 0.47, 0.9, 0x7cc4e0], [0.53, 0.1, 0.9, 0.9, 0x7cc4e0]],
-  [Block.Door]: [[0.14, 0.08, 0.86, 0.92, 0xc98a56], [0.7, 0.42, 0.8, 0.54, 0xffd34d]],
-  [Block.Glass]: [[0.14, 0.52, 0.3, 0.86, 0xe9f8fd]],
-};
-const PATCH_LIFT = 0.008;
+/** 뒤가 비치는 블록 */
+const isClear = (b: Block) => b === Block.Glass || b === Block.Window;
+/** 막힌 이웃이 많은 구석일수록 어둡다: 이웃 3, 2, 1, 0 */
+const CORNER_LIGHT = [0.58, 0.72, 0.86, 1];
 
 // 면마다 법선과, 바깥에서 봤을 때 시계 반대 방향인 네 꼭짓점
 const FACES: { n: number[]; corners: number[][] }[] = [
@@ -49,16 +32,13 @@ export function buildPlotMesh(g: PlotGrid): PlotMesh {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
-  const indices: number[] = [];
-
-  const face = (corners: number[][], n: number[], color: number[]) => {
-    const first = positions.length / 3;
-    for (const corner of corners) {
-      positions.push(...corner);
-      normals.push(...n);
-      colors.push(...color);
-    }
-    indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  const uvs: number[] = [];
+  const plain: number[] = [];
+  const clear: number[] = [];
+  const shades = (x: number, y: number, z: number) => {
+    const b = g.get(x, y, z);
+    // 땅에 닿는 곳도 어둡게 해서 떠 보이지 않게 한다
+    return y < 0 || (b !== Block.Empty && b !== Block.Door && !isClear(b));
   };
 
   for (let y = 0; y < PLOT_H; y++)
@@ -66,20 +46,37 @@ export function buildPlotMesh(g: PlotGrid): PlotMesh {
       for (let x = 0; x < PLOT_W; x++) {
         const block = g.get(x, y, z);
         if (block === Block.Empty) continue;
-        // 블록 사이가 구분되도록 번갈아 조금 다른 밝기를 준다
-        const color = linearRgb(BLOCK_COLORS[block], (x + y + z) % 2 ? 1 : 0.94);
+        const cell = [x, y, z];
+        const tile = block === Block.Door && g.get(x, y - 1, z) === Block.Door ? DOOR_UPPER : block;
+        // 같은 그림이 되풀이되어 보이지 않도록 칸마다 밝기를 아주 조금 달리한다
+        const own = 0.97 + (((x * 7 + y * 13 + z * 5) % 7) / 6) * 0.06;
         for (const { n, corners } of FACES) {
           const next = g.get(x + n[0], y + n[1], z + n[2]);
-          // 문은 지나다니는 자리라서 그 옆 블록의 면도 보인다
-          if (next !== Block.Empty && (next !== Block.Door || block === Block.Door)) continue;
-          face(corners.map(([cx, cy, cz]) => [x + cx, y + cy, z + cz]), n, color);
-          if (n[1] !== 0) continue;
-          (PATCHES[block] ?? []).forEach(([left, bottom, right, top, hex], i) => {
-            const [a, b, , d] = corners;
-            const at = (u: number, v: number) =>
-              [x, y, z].map((o, k) => o + a[k] + u * (b[k] - a[k]) + v * (d[k] - a[k]) + n[k] * PATCH_LIFT * (i + 1));
-            face([at(left, bottom), at(right, bottom), at(right, top), at(left, top)], n, linearRgb(hex, 1));
+          // 비치는 블록과, 지나다니는 자리인 문 옆에서는 붙어 있는 면도 보인다
+          if (next !== Block.Empty && (next === block || !(next === Block.Door || isClear(next)))) continue;
+          const first = positions.length / 3;
+          const [left, bottom, right, top] = tileUv(tile, n[1] ? 'top' : 'side');
+          const light = corners.map((corner) => {
+            const [i, j] = [0, 1, 2].filter((k) => n[k] === 0);
+            const at = (di: number, dj: number) => {
+              const p = cell.map((c, k) => c + n[k]);
+              p[i] += di * (corner[i] ? 1 : -1);
+              p[j] += dj * (corner[j] ? 1 : -1);
+              return shades(p[0], p[1], p[2]) ? 1 : 0;
+            };
+            const [a, b] = [at(1, 0), at(0, 1)];
+            return CORNER_LIGHT[a && b ? 0 : 3 - a - b - at(1, 1)];
           });
+          corners.forEach((corner, k) => {
+            positions.push(x + corner[0], y + corner[1], z + corner[2]);
+            normals.push(...n);
+            const c = linear(Math.min(1, light[k] * own));
+            colors.push(c, c, c);
+            uvs.push(k === 0 || k === 3 ? left : right, k < 2 ? bottom : top);
+          });
+          // 구석의 그늘이 고르게 번지도록 밝은 쪽 대각선으로 나눈다
+          const order = light[0] + light[2] >= light[1] + light[3] ? [0, 1, 2, 0, 2, 3] : [1, 2, 3, 1, 3, 0];
+          (isClear(block) ? clear : plain).push(...order.map((o) => first + o));
         }
       }
 
@@ -87,14 +84,11 @@ export function buildPlotMesh(g: PlotGrid): PlotMesh {
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
     colors: new Float32Array(colors),
-    indices: new Uint32Array(indices),
+    uvs: new Float32Array(uvs),
+    indices: new Uint32Array([...plain, ...clear]),
+    clearFrom: plain.length,
   };
 }
 
 /** Three.js의 꼭짓점 색은 선형 값이어야 한다. */
-function linearRgb(hex: number, brightness: number): number[] {
-  return [16, 8, 0].map((shift) => {
-    const c = (((hex >> shift) & 255) / 255) * brightness;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-}
+const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);

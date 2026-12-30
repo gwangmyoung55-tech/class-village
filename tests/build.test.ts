@@ -16,7 +16,7 @@ test('집터 앞에 서면 바로 첫 블록을 놓을 수 있고, 집을 가득
     expect(targetCell(at, i)).toEqual({ x: expect.any(Number), z: PLOT_D - 1 });
     for (const [dx, dz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]])
       expect(solid(at.x + dx, at.z + dz)).toBe(false);
-    expect(stepMover(at, { forward: -1, turn: 0 }, 0.1, solid).z).toBeGreaterThan(at.z);
+    expect(stepMover(at, { heading: at.heading, speed: -1 }, 0.1, solid).z).toBeGreaterThan(at.z);
   }
 });
 
@@ -50,7 +50,7 @@ test('뒤로 걸으며 놓으면 한 줄로 이어진다', () => {
   for (let i = 0; i < 120; i++) {
     const cell = targetCell(m, 3);
     if (cell) plots[3].set(cell.x, 0, cell.z, Block.Stone);
-    m = stepMover(m, { forward: -1, turn: 0 }, 1 / 60, makeSolid(plots));
+    m = stepMover(m, { heading: m.heading, speed: -1 }, 1 / 60, makeSolid(plots));
   }
   for (let z = 1; z <= 9; z++) expect(plots[3].get(5, 0, z), String(z)).toBe(Block.Stone);
 });

@@ -1,4 +1,4 @@
-import type { MoveInput } from '../shared/movement';
+import type { Step } from '../shared/movement';
 import { MIN_FRAMES, SpeedMeter, type SpeedResult } from './speedMeter';
 import { Tour } from './tour';
 import type { Village } from './villageScene';
@@ -24,7 +24,7 @@ export class SpeedTest {
   }
 
   /** 프레임마다 부른다. ms는 직전 프레임과의 간격 */
-  frame(ms: number): MoveInput {
+  frame(ms: number): Step {
     this.elapsed += ms;
     if (this.elapsed > WARM_UP_MS) this.meter.frame(ms);
     // 아주 느린 기기도 믿을 만한 수의 프레임을 모을 때까지 잰다

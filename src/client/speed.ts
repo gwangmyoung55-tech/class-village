@@ -1,12 +1,13 @@
 import { MAX_STUDENTS } from '../shared/constants';
-import type { MoveInput } from '../shared/movement';
 import { sampleHouse } from '../shared/sampleHouse';
 import { Keyboard } from './keyboard';
+import { lookAround } from './lookAround';
 import { verdict, type SpeedResult, type Verdict } from './speedMeter';
 import { SpeedTest } from './speedTest';
 import './panels.css';
 import './style.css';
 import { createVillage, type Village } from './villageScene';
+import type { Stick } from './walker';
 
 declare global {
   interface Window {
@@ -22,7 +23,7 @@ const MESSAGES: Record<Verdict, string> = {
 };
 const RESIZED = '측정 중에 창 크기가 바뀌었어요. 다시 측정해 주세요.';
 const SCREENS = ['no-3d', 'lost', 'reload', 'menu', 'measuring', 'walking', 'result'] as const;
-const STILL: MoveInput = { forward: 0, turn: 0 };
+const STILL: Stick = { ahead: 0, right: 0 };
 // 주소 끝에 #fast를 붙이면 짧게 잰다 (자동 시험용)
 const MEASURE_MS = location.hash === '#fast' ? 2_000 : 20_000;
 
@@ -106,6 +107,8 @@ function start(): void {
     walking = false;
     show('lost');
   });
+
+  lookAround(canvas, () => walking, village.lookAround);
 
   let last = performance.now();
   requestAnimationFrame(function loop(now) {

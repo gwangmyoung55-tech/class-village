@@ -45,6 +45,16 @@ const hold = async (page, keys, done) => {
   await page.waitForFunction(done);
   for (const k of [...keys].reverse()) await page.keyboard.up(k);
 };
+/** 옆 칸 앞으로 걸어가 다시 집을 바라본다 */
+const sideStep = async (page, key) => {
+  const { x } = await at(page);
+  await page.keyboard.down(key);
+  await page.waitForFunction((from) => Math.abs(window.__village.player.x - from) > 1.1, x);
+  await page.keyboard.up(key);
+  await page.waitForTimeout(300);
+  await page.keyboard.press('ArrowUp');
+  await page.waitForFunction(() => Math.abs(Math.sin(window.__village.player.heading)) < 0.01);
+};
 const run = (name, body) =>
   check(name, async () => {
     const open = [];
@@ -109,6 +119,35 @@ await Promise.all([
     await stock(page, 20 - text.replaceAll('0', '').length);
   }),
 
+  run('톡 누르면 돌아서기만 하고, 끌면 화면이 돌고, 놓은 채 옆으로 걸으면 벽이 이어진다', async (enter) => {
+    const page = await enter(await make(), 0);
+    await home(page);
+    await page.waitForTimeout(1000);
+    const from = await at(page);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction((h) => Math.abs(Math.sin(window.__village.player.heading - h)) > 0.999, from.heading);
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(600);
+    const back = await at(page);
+    assert.ok(Math.hypot(back.x - from.x, back.z - from.z) < 0.1, '톡 눌렀는데 걸어감');
+    await hold(page, ['Space', 'ArrowRight'], () => window.__village.house(0).get(8, 0, 11) === 1);
+    await page.waitForTimeout(500);
+    const row = [];
+    for (let x = 3; x < 9; x++) row.push(await block(page, 0, x, 0, 11));
+    assert.equal(row.join(''), '111111');
+    assert.ok(Math.abs(Math.sin((await at(page)).heading)) < 0.01, '옆걸음인데 돌아섬');
+    await page.keyboard.up('Space');
+    await page.screenshot({ path: root + 'test-results/build-wall.png' });
+    // 화면을 반의반 바퀴쯤 끌고 위 키를 누르면 이제 다른 쪽으로 걷는다
+    await page.mouse.move(700, 300);
+    await page.mouse.down();
+    await page.mouse.move(700 - 345, 300, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.press('ArrowUp');
+    await page.waitForFunction(() => Math.abs(Math.sin(window.__village.player.heading)) > 0.99);
+    assert.deepEqual(page.problems, []);
+  }),
+
   run('재료가 없으면 문제 풀기를 알려 주고 음수가 되지 않는다', async (enter) => {
     const page = await enter(await make(), 0);
     await home(page);
@@ -119,11 +158,11 @@ await Promise.all([
         await page.keyboard.press('KeyR');
       }
       for (let y = 0; y < 10; y++) await page.keyboard.press('KeyF');
-      if (side === 0) await hold(page, ['ArrowRight'], () => window.__village.player.heading > 0.95);
+      if (side === 0) await sideStep(page, 'ArrowRight');
     }
     await stock(page, 0);
     assert.equal(await count(page, 0), 20);
-    await hold(page, ['ArrowLeft'], () => window.__village.player.heading < -0.8);
+    await sideStep(page, 'ArrowRight');
     await page.keyboard.press('Space');
     await page.getByText('블록이 없어요. P 키로 문제를 풀면 받을 수 있어요').waitFor();
     assert.equal(await count(page, 0), 20);
@@ -147,7 +186,11 @@ await Promise.all([
     await page.keyboard.press('Escape');
     // 안으로 들어가 네 방향을 막는다
     await hold(page, ['ArrowUp'], () => window.__village.player.z < -38);
-    await hold(page, ['Space', 'ArrowRight'], () => window.__village.player.heading > 6.4);
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(400);
+      await page.keyboard.press('Space');
+    }
     const inside = await at(page);
     for (const key of ['ArrowUp', 'ArrowDown']) {
       await page.keyboard.down(key);
@@ -200,9 +243,15 @@ await Promise.all([
     await home(a);
     await home(b);
     // 하람 집터(x -46)의 셋째 칸, 하람 바로 앞(z -34.5)까지 간다
-    await hold(b, ['ArrowLeft'], () => window.__village.player.heading < -1.5);
+    const face = async (key) => {
+      await b.keyboard.press(key);
+      await b.waitForTimeout(400);
+      await b.keyboard.press('KeyZ');
+      await b.waitForTimeout(1200);
+    };
+    await face('ArrowLeft');
     await hold(b, ['ArrowUp'], () => window.__village.player.x < -42.3);
-    await hold(b, ['ArrowRight'], () => window.__village.player.heading > -0.1);
+    await face('ArrowRight');
     await hold(b, ['ArrowUp'], () => window.__village.player.z < -34.3);
     await a.waitForFunction(() => window.__village.seen().people.some((p) => p.id === 1 && p.x < -42 && p.z < -34));
     await a.keyboard.press('Space');

@@ -1,10 +1,19 @@
-import type { Mover } from '../shared/movement';
+import { turnTo, type Mover } from '../shared/movement';
 import type { BlockAt } from '../shared/village';
 
 const BACK = 5;
 const UP = 3;
 const EYE = 1.3;
-const TURN_RATE = 5;
+/** 등 뒤로 가 달라고 했을 때 */
+const CENTER_RATE = 6;
+/** 옆으로 걸을 때 1초에 등 뒤로 돌아오는 각도 */
+const TRAIL_SPEED = 1.1;
+/** 이보다 뒤쪽으로 걸으면 내게 다가오는 것이라 돌지 않는다 */
+const TOWARD_ME = 2.6;
+/** 집을 지을 때는 거의 앞으로 걸을 때만 방향을 맞춘다 */
+const NEARLY_AHEAD = 0.5;
+const TILT = { min: -1.6, max: 4 };
+const TILT_RATE = 1.5;
 const RETURN_RATE = 3;
 const LIFT_RATE = 4;
 const STEP = 0.02;
@@ -12,7 +21,12 @@ const CLEARANCE = 0.25;
 
 /** 캐릭터 뒤를 부드럽게 따라가고, 집에 가리면 캐릭터 쪽으로 다가온다. */
 export class FollowCamera {
-  private heading: number;
+  /** 카메라가 보는 방향 */
+  heading: number;
+  /** 이 방향까지 돌아가는 중 */
+  private goal?: number;
+  /** 끌어서 위아래로 옮긴 만큼 */
+  private tilt = 0;
   private reach = 1;
   /** 높은 곳에 지을 때 더 올라간 만큼 */
   lift = 0;
@@ -26,11 +40,34 @@ export class FollowCamera {
     return this.reach < 0.2;
   }
 
+  /** 끌어서 둘러본다. turn은 라디안, rise는 칸 */
+  drag(turn: number, rise: number): void {
+    this.goal = undefined;
+    this.heading += turn;
+    this.tilt = Math.min(TILT.max, Math.max(TILT.min, this.tilt + rise));
+  }
+
+  /** 그 방향을 보는 캐릭터의 등 뒤로 간다 */
+  center(heading: number): void {
+    this.goal = heading;
+  }
+
+  /** 걷는 동안 천천히 등 뒤로 돌아온다. steady면 옆으로 걸을 때 돌지 않는다. */
+  trail(going: number, dt: number, steady: boolean): void {
+    this.tilt *= Math.exp(-TILT_RATE * dt);
+    if (this.goal !== undefined) return;
+    const off = turnTo(this.heading, going);
+    if (Math.abs(off) > (steady ? NEARLY_AHEAD : TOWARD_ME)) return;
+    // 돌아야 할 각도를 넘겨 돌지 않는다
+    this.heading += Math.sin(off) * Math.min(1, TRAIL_SPEED * dt);
+  }
+
   update(player: Mover, dt: number, blockAt: BlockAt, lift = 0): { x: number; y: number; z: number } {
-    // 여러 바퀴 돌았어도 가까운 쪽으로만 돈다
-    const turn = player.heading - this.heading;
-    const nearest = turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI));
-    this.heading += nearest * (1 - Math.exp(-TURN_RATE * dt));
+    if (this.goal !== undefined) {
+      const turn = turnTo(this.heading, this.goal);
+      this.heading += turn * (1 - Math.exp(-CENTER_RATE * dt));
+      if (Math.abs(turn) < 0.01) this.goal = undefined;
+    }
     this.lift += (lift - this.lift) * (1 - Math.exp(-LIFT_RATE * dt));
     const open = this.openReach(player, blockAt);
     const eased = this.reach + (1 - this.reach) * (1 - Math.exp(-RETURN_RATE * dt));
@@ -51,7 +88,7 @@ export class FollowCamera {
   private at(player: Mover, reach: number): { x: number; y: number; z: number } {
     return {
       x: player.x - Math.sin(this.heading) * BACK * reach,
-      y: EYE + (UP + this.lift - EYE) * reach,
+      y: EYE + (UP + this.lift + this.tilt - EYE) * reach,
       z: player.z + Math.cos(this.heading) * BACK * reach,
     };
   }

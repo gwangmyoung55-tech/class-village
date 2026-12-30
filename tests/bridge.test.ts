@@ -17,7 +17,7 @@ test('완성되기 전에는 강을 건널 수 없고, 완성되면 다리로만
   const solid = makeSolid([], () => open);
   const walk = (z: number) => {
     let m = { x: 50, z, heading: Math.PI / 2 };
-    for (let i = 0; i < 400; i++) m = stepMover(m, { forward: 1, turn: 0 }, 1 / 60, solid);
+    for (let i = 0; i < 400; i++) m = stepMover(m, { heading: m.heading, speed: 1 }, 1 / 60, solid);
     return m.x;
   };
   expect(walk(0)).toBeLessThan(RIVER.minX);

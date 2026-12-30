@@ -3,22 +3,20 @@ import type { Solid } from './village';
 
 /** heading 0은 -z 방향이고, 오른쪽(+x)으로 돌수록 커진다. */
 export type Mover = { x: number; z: number; heading: number };
-/** 각 값은 -1에서 1. turn은 왼쪽이 -1, 오른쪽이 1. */
-export type MoveInput = { forward: number; turn: number };
+/** 바라볼 방향과 걷는 빠르기. speed 1이 보통 걸음이다. course는 보는 쪽과 다른 쪽으로 걸을 때의 방향 */
+export type Step = { heading: number; speed: number; course?: number };
 
-const TURN_SPEED = 2.5;
 /** 몸의 반지름 */
 export const RADIUS = 0.3;
-const MAX_DT = 0.1;
+/** 오래 멈췄다 그려진 프레임도 이만큼만 지난 것으로 친다 */
+export const MAX_DT = 0.1;
 const MAX_STEP = 0.2;
 
-export function stepMover(m: Mover, input: MoveInput, dt: number, solid: Solid): Mover {
-  const time = Math.min(dt, MAX_DT);
-  const heading = m.heading + input.turn * TURN_SPEED * time;
-  const distance = input.forward * WALK_SPEED * time;
+export function stepMover(m: Mover, { heading, speed, course = heading }: Step, dt: number, solid: Solid): Mover {
+  const distance = speed * WALK_SPEED * Math.min(dt, MAX_DT);
   const steps = Math.ceil(Math.abs(distance) / MAX_STEP);
-  const dx = (Math.sin(heading) * distance) / steps;
-  const dz = (-Math.cos(heading) * distance) / steps;
+  const dx = (Math.sin(course) * distance) / steps;
+  const dz = (-Math.cos(course) * distance) / steps;
 
   let { x, z } = m;
   for (let i = 0; i < steps; i++) {
@@ -37,4 +35,10 @@ export function blocked(x: number, z: number, solid: Solid): boolean {
     solid(x - RADIUS, z + RADIUS) ||
     solid(x + RADIUS, z + RADIUS)
   );
+}
+
+/** 가까운 쪽으로 돌 때의 각도. 오른쪽이 +이고 반 바퀴를 넘지 않는다. */
+export function turnTo(from: number, to: number): number {
+  const turn = to - from;
+  return turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI));
 }

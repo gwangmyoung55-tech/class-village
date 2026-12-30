@@ -3,7 +3,7 @@ import { PLOT_H } from '../shared/constants';
 import { Block, isColor } from '../shared/plotGrid';
 import type { BuiltCell, ClientMessage, ServerMessage, Stock } from '../shared/protocol';
 import './build.css';
-import { BLOCK_COLORS } from './plotMesh';
+import { blockPictures } from './blockArt';
 import type { Village } from './villageScene';
 
 type Kind = [Block, string];
@@ -51,6 +51,7 @@ export class Builder {
   /** 집으로 보내 달라고 하고 답을 기다리는 중. 그동안 보낸 옛 자리는 서버가 나를 되돌려 놓게 한다. */
   goingHome = false;
   private readonly bar = el('build');
+  private readonly pictures = blockPictures();
 
   /** canBuild는 마을에서 놀고 있는 동안에만 true */
   constructor(
@@ -120,6 +121,11 @@ export class Builder {
     this.village.setHouse(plot, house);
   }
 
+  /** 놓거나 부수는 동안에는 보던 쪽을 그대로 보아야 한 줄로 이어진다 */
+  get keepsFacing(): boolean {
+    return this.held.size > 0 && this.isNear();
+  }
+
   /** 프레임마다 걷기 뒤에 부른다. */
   update(now: number): void {
     const active = this.canBuild();
@@ -157,6 +163,8 @@ export class Builder {
         return this.raise(1);
       case 'KeyF':
         return this.raise(-1);
+      case 'KeyZ':
+        return this.village.lookFromBehind();
       case 'KeyH':
         return this.goHome();
     }
@@ -182,7 +190,7 @@ export class Builder {
       ...palette.map(([block, name], i) => {
         const b = document.createElement('button');
         const color = document.createElement('i');
-        color.style.background = `#${BLOCK_COLORS[block].toString(16).padStart(6, '0')}`;
+        color.style.backgroundImage = this.pictures(block);
         b.type = 'button';
         b.append(color, name);
         this.onClick(b, () => this.pick(i));
@@ -248,6 +256,7 @@ export class Builder {
     this.actedAt = performance.now();
     this.pending.push({ ...cell, n: ++this.lastRequest, cost: verb === 'place' ? 1 : -1, colored });
     this.village.setBlock(this.me, cell.x, cell.y, cell.z, block);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.village.feel(cell.x, cell.y, cell.z, block, old);
     this.send({ t: 'build', n: this.lastRequest, ...cell, block });
     this.showStock();
     if (block === Block.Door && cell.y <= 1 && !this.hasDoorBeside(cell))

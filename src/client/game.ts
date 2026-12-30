@@ -1,5 +1,5 @@
 import { isOpen, type Bridge } from '../shared/bridge';
-import type { MoveInput, Mover } from '../shared/movement';
+import type { Mover } from '../shared/movement';
 import { PlotGrid } from '../shared/plotGrid';
 import { PHRASES, type ByeReason, type ClientMessage, type ServerMessage } from '../shared/protocol';
 import { Angler } from './angler';
@@ -10,6 +10,7 @@ import { Connection } from './connection';
 import './game.css';
 import { Keyboard } from './keyboard';
 import { Login, type Session } from './login';
+import { lookAround } from './lookAround';
 import { makeNotice } from './notice';
 import './panels.css';
 import { phraseBar } from './phraseBar';
@@ -19,6 +20,7 @@ import './places.css';
 import './style.css';
 import { TradePanel } from './tradePanel';
 import { createVillage, type Village } from './villageScene';
+import type { Stick } from './walker';
 
 declare global {
   interface Window {
@@ -29,7 +31,7 @@ declare global {
 
 const SCREENS = ['no-3d', 'lost', 'code', 'names', 'pin', 'closed', 'replaced', 'connecting', 'playing'] as const;
 type Screen = (typeof SCREENS)[number];
-const STILL: MoveInput = { forward: 0, turn: 0 };
+const STILL: Stick = { ahead: 0, right: 0 };
 const SEND_EVERY_MS = 100;
 const SAVED = 'village-session';
 /** 이만큼 기다려도 못 들어가면 이유를 알린다 */
@@ -103,6 +105,8 @@ function start(): void {
     if (text && el('activity-text').textContent !== text) el('activity-text').textContent = text;
   }
   const keyboard = new Keyboard(window, () => screen === 'playing' && !quiz.isOpen && !trade.isOpen && !giving.isOpen);
+
+  lookAround(canvas, isPlaying, village.lookAround);
 
   /** 짓던 다리가 완성되면 함께 축하한다. 문제나 다른 창을 가리지 않도록 창을 닫을 때까지 기다린다. 끊긴 사이에 완성되었어도 다시 이어지면 본다. */
   function setBridge(next: Bridge): void {
@@ -212,7 +216,9 @@ function start(): void {
         if (m.home) builder.goingHome = false;
         // 집으로 가는 답을 기다리는 동안의 다른 답은 이미 지난 일이다
         else if (builder.goingHome) break;
-        sent = village.player = { x: m.x, z: m.z, heading: m.heading };
+        village.put(m);
+        sent = village.player;
+        if (m.home) village.lookFromBehind();
         break;
       case 'stock':
         angler.setBait(m.bait);
@@ -281,9 +287,11 @@ function start(): void {
     const playing = isPlaying();
     const others = remote.at(performance.now());
     village.setPeople(others);
-    const input = playing && !builder.goingHome ? keyboard.read() : STILL;
+    // 막아 둔 동안 톡 누른 키가 남지 않도록 언제나 읽는다
+    const stick = keyboard.read();
+    const input = playing && !builder.goingHome ? { ...stick, keepFacing: builder.keepsFacing } : STILL;
     // 줄을 던져 둔 동안 돌아서면 찌가 보이지 않으므로 앞뒤로 걸을 때만 받는다
-    village.update(dt, angler.isOut ? { ...input, turn: 0 } : input);
+    village.update(dt, angler.isOut ? { ...input, right: 0 } : input);
     angler.update(now, playing && !builder.goingHome);
     builder.update(now);
     showActivity();

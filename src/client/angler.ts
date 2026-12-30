@@ -61,7 +61,8 @@ export class Angler {
     if (this.state === 'idle') {
       if (this.bait < 1) return this.notify(MISSES.bait);
       const { x, z } = this.village.player;
-      this.village.player = { x, z, heading: fishingSpot({ x, z }) === 'far' ? -EAST : EAST };
+      this.village.put({ x, z, heading: fishingSpot({ x, z }) === 'far' ? -EAST : EAST });
+      this.village.lookFromBehind();
       this.from = { x, z };
       this.castAt = now;
       this.enter('wait');

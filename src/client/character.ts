@@ -36,9 +36,12 @@ export class Characters {
   private readonly bodies: THREE.InstancedMesh;
   private readonly shadows: THREE.InstancedMesh;
   private readonly walked: number[];
+  /** 팔다리를 흔드는 크기. 멈출 때 뚝 서지 않게 한다 */
+  private readonly swing: number[];
 
   constructor(private readonly count: number) {
     this.walked = Array.from({ length: count }, (_, i) => i);
+    this.swing = Array.from({ length: count }, () => 0);
     this.bodies = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshLambertMaterial(),
@@ -77,7 +80,8 @@ export class Characters {
   /** moved는 이번 프레임에 걸은 거리 */
   place(i: number, m: Mover, moved: number): void {
     this.walked[i] += moved;
-    const angle = moved === 0 ? 0 : Math.sin(this.walked[i] * 4) * 0.6;
+    this.swing[i] += ((moved === 0 ? 0 : 0.6) - this.swing[i]) * 0.3;
+    const angle = Math.sin(this.walked[i] * 4) * this.swing[i];
     base.makeRotationY(-m.heading).setPosition(m.x, 0, m.z);
     this.shadows.setMatrixAt(i, local.makeTranslation(m.x, 0.02, m.z));
     PARTS.forEach((part, k) => {

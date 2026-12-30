@@ -1,4 +1,4 @@
-import { BLOCK_COLORS } from '../client/plotMesh';
+import { BLOCK_COLORS } from '../client/blockColors';
 import { PLOT_D, PLOT_H, PLOT_W } from '../shared/constants';
 import { Block, PlotGrid } from '../shared/plotGrid';
 

@@ -18,15 +18,45 @@ test('집에 가리면 집 안으로 들어가지 않게 당겨진다', () => {
   expect(p.z).toBeGreaterThan(0.5);
 });
 
-test('방향을 바꾸면 부드럽게 따라 돈다', () => {
+test('등 뒤로 가 달라고 하면 부드럽게 돈다', () => {
   const cam = new FollowCamera(player);
   const right = { ...player, heading: Math.PI / 2 };
+  cam.center(right.heading);
   const first = cam.update(right, 1 / 60, clear);
   expect(first.x).toBeLessThan(0);
   expect(first.x).toBeGreaterThan(-2);
   let last = first;
   for (let i = 0; i < 120; i++) last = cam.update(right, 1 / 60, clear);
   expect(last.x).toBeCloseTo(-5, 1);
+});
+
+test('몸만 돌리면 카메라는 그대로 있다', () => {
+  const cam = new FollowCamera(player);
+  for (let i = 0; i < 60; i++) cam.update({ ...player, heading: 2 }, 1 / 60, clear);
+  expect(cam.heading).toBe(0);
+});
+
+test('걸으면 천천히 등 뒤로 돌아오지만, 내 쪽으로 걸어올 때와 집을 지으며 옆으로 걸을 때는 돌지 않는다', () => {
+  const after = (going: number, steady: boolean) => {
+    const cam = new FollowCamera(player);
+    for (let i = 0; i < 300; i++) cam.trail(going, 1 / 60, steady);
+    return cam.heading;
+  };
+  expect(after(1, false)).toBeCloseTo(1, 1);
+  expect(after(Math.PI, false)).toBe(0);
+  expect(after(Math.PI / 2, true)).toBe(0);
+  expect(after(0.4, true)).toBeCloseTo(0.4, 1);
+});
+
+test('끌면 그만큼 돌고, 위아래로는 정한 만큼만 움직인다', () => {
+  const cam = new FollowCamera(player);
+  cam.center(1);
+  cam.drag(0.5, 100);
+  const p = cam.update(player, 1 / 60, clear);
+  expect(cam.heading).toBeCloseTo(0.5);
+  expect(p.y).toBeCloseTo(7);
+  cam.drag(0, -100);
+  expect(cam.update(player, 1 / 60, clear).y).toBeGreaterThan(1);
 });
 
 test('벽에 등을 대면 카메라가 머리에 겹친다고 알린다', () => {
@@ -57,6 +87,7 @@ test('올라간 카메라도 지붕 속으로 들어가지 않는다', () => {
 
 test('여러 바퀴 돈 뒤 집으로 가도 카메라가 빙빙 돌지 않는다', () => {
   const cam = new FollowCamera({ ...player, heading: 10 * Math.PI });
+  cam.center(0);
   const p = cam.update(player, 1 / 60, clear);
   expect(p.x).toBeCloseTo(0);
   expect(p.z).toBeCloseTo(5);

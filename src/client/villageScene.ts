@@ -4,26 +4,38 @@ import { MAX_STUDENTS, PLOT_D, PLOT_H, PLOT_W, WALK_SPEED } from '../shared/cons
 import { within } from '../shared/area';
 import { FAR_BANK, isOpen, type Bridge } from '../shared/bridge';
 import { BOOTH } from '../shared/fishing';
-import { stepMover, type Mover, type MoveInput } from '../shared/movement';
+import { stepMover, type Mover, type Step } from '../shared/movement';
+import { isNearPlot } from '../shared/build';
 import { Block, type PlotGrid } from '../shared/plotGrid';
 import type { Look, PlotSign } from '../shared/protocol';
 import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD, type BlockAt } from '../shared/village';
 import { backStar, Characters } from './character';
+import { drawBlockArt } from './blockArt';
+import { BLOCK_COLORS } from './blockColors';
+import { BlockEffects } from './blockEffects';
 import { BridgeModel } from './bridgeModel';
 import { Confetti } from './confetti';
 import { FollowCamera } from './followCamera';
 import { NameTags } from './nameTags';
-import { BLOCK_COLORS, buildPlotMesh } from './plotMesh';
+import { buildPlotMesh } from './plotMesh';
 import { BOOTH_TOP, BridgeSign, places, Tackle, type Float } from './places';
 import { plotSigns } from './plotSigns';
 import type { DrawnPerson } from './remotePeople';
+import { Walker, type Stick } from './walker';
 
 /** 놓거나 부술 칸. block은 지금 고른 블록 */
 export type Target = { x: number; y: number; z: number; block: Block };
 
 export type Village = {
-  player: Mover;
-  update(dt: number, input: MoveInput): void;
+  readonly player: Mover;
+  /** 화면을 기준으로 누른 쪽으로 걷는다. 속도 시험의 자동 조종은 걸음을 바로 정한다. */
+  update(dt: number, input: Stick | Step): void;
+  /** 카메라가 내 등 뒤로 간다 */
+  lookFromBehind(): void;
+  /** 끌어서 둘러본다 */
+  lookAround(turn: number, rise: number): void;
+  /** 다른 자리로 옮겨 세운다 */
+  put(player: Mover): void;
   render(): void;
   /** 모두 처음 자리로 돌리고, 나는 정한 자리에서 시작한다 */
   restart(player: Mover): void;
@@ -44,6 +56,8 @@ export type Village = {
   setHouse(plot: number, house: string): void;
   setBlock(plot: number, x: number, y: number, z: number, block: Block): void;
   house(plot: number): PlotGrid;
+  /** 내 집터에서 놓거나 부순 느낌을 준다. 부쉈으면 broken은 있던 블록 */
+  feel(x: number, y: number, z: number, placed: Block, broken: Block): void;
   /** 내 집터에서 반짝일 칸 */
   setTarget(target: Target | null): void;
   /** 내 낚싯줄의 찌 */
@@ -68,6 +82,8 @@ const TREES = 80;
 const REBUILDS_PER_FRAME = 2;
 /** 지을 때는 놓일 자리가 캐릭터에 가리지 않게 카메라를 조금 올린다 */
 const BUILD_VIEW = 2.5;
+/** 집터에서 이만큼 떨어진 데까지는 집을 짓는 것으로 보고 곧게 걷는다 */
+const BUILD_AROUND = 1.5;
 
 /** 3D를 쓸 수 없는 기기에서는 오류를 던진다. */
 export function createVillage(
@@ -94,10 +110,17 @@ export function createVillage(
   const bridge = new BridgeModel();
   const bridgeSign = new BridgeSign();
   const confetti = new Confetti();
+  const effects = new BlockEffects();
   // 속도 시험에서는 가장 무거운 완성된 다리를 그린다
   bridge.show(crowd ? { given: 1, need: 1 } : { given: 0, need: 0 });
-  scene.add(ground(), bridge.object, bridgeSign.object, places(), tackle.object, confetti.object, ...trees());
-  const houseMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+  scene.add(ground(), bridge.object, bridgeSign.object, places(), tackle.object, confetti.object, effects.object, ...trees());
+  const art = new THREE.CanvasTexture(drawBlockArt());
+  art.colorSpace = THREE.SRGBColorSpace;
+  art.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const houseMaterial = [
+    new THREE.MeshLambertMaterial({ vertexColors: true, map: art }),
+    new THREE.MeshLambertMaterial({ vertexColors: true, map: art, transparent: true }),
+  ];
   const houses = plots.map((_, i) => {
     const house = new THREE.Mesh(new THREE.BufferGeometry(), houseMaterial);
     const { x, z } = plotOrigin(i);
@@ -110,11 +133,14 @@ export function createVillage(
   const rebuild = (i: number) => {
     dirty.delete(i);
     houses[i].geometry.dispose();
-    const { positions, normals, colors, indices } = buildPlotMesh(plots[i]);
+    const { positions, normals, colors, uvs, indices, clearFrom } = buildPlotMesh(plots[i]);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (clearFrom > 0) geometry.addGroup(0, clearFrom, 0);
+    if (indices.length > clearFrom) geometry.addGroup(clearFrom, indices.length - clearFrom, 1);
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     houses[i].geometry = geometry;
     houses[i].visible = indices.length > 0;
@@ -135,7 +161,9 @@ export function createVillage(
   };
 
   const start: Mover = { ...SPAWN, heading: 0 };
+  let player = start;
   let follow = new FollowCamera(start);
+  const walker = new Walker();
   let time = 0;
   let me = 0;
   let others: DrawnPerson[] = [];
@@ -143,15 +171,24 @@ export function createVillage(
   let target: Target | null = null;
 
   const village: Village = {
-    player: start,
+    get player() {
+      return player;
+    },
 
     update(dt, input) {
       time += dt;
-      const before = village.player;
-      const now = stepMover(before, input, dt, solid);
-      village.player = now;
+      const before = player;
+      const building = !crowd && isNearPlot(before, me, BUILD_AROUND);
+      if ('speed' in input) {
+        player = stepMover(before, input, dt, solid);
+        follow.center(player.heading);
+      } else {
+        player = walker.step(before, input, follow.heading, building, dt, solid);
+        if (walker.going !== undefined) follow.trail(walker.going, dt, building);
+      }
+      const now = player;
       if (crowd) {
-        for (let i = 1; i < people.size; i++) people.place(i, walker(i, time), WALK_SPEED * 0.6 * dt);
+        for (let i = 1; i < people.size; i++) people.place(i, stroller(i, time), WALK_SPEED * 0.6 * dt);
       } else {
         for (let i = 0; i < people.size; i++) people.hide(i);
         for (const p of others) people.place(p.id, p, p.moved);
@@ -160,6 +197,7 @@ export function createVillage(
 
       tackle.update(dt, now);
       confetti.update(dt, now);
+      effects.update(dt);
       star.position.set(now.x, 0, now.z);
       star.rotation.y = -now.heading;
       const lift = target && !underRoof(now) ? target.y + BUILD_VIEW : 0;
@@ -169,17 +207,26 @@ export function createVillage(
       people.commit();
       camera.position.set(eye.x, eye.y, eye.z);
       // 캐릭터보다 조금 앞을 바라본다
-      camera.lookAt(now.x + Math.sin(now.heading) * 0.5, 1.4 + Math.max(0, follow.lift - BUILD_VIEW) * 0.75, now.z - Math.cos(now.heading) * 0.5);
+      const view = follow.heading;
+      camera.lookAt(now.x + Math.sin(view) * 0.5, 1.4 + Math.max(0, follow.lift - BUILD_VIEW) * 0.75, now.z - Math.cos(view) * 0.5);
       if (target) marker.pulse(time);
       const clock = performance.now();
       for (const p of [...others, { id: me, ...now }]) tags.place(p.id, p, camera.position, clock);
     },
 
-    restart(player) {
-      village.player = { ...player };
-      follow = new FollowCamera(player);
+    restart(next) {
+      village.put(next);
+      follow = new FollowCamera(next);
       time = 0;
     },
+
+    put(next) {
+      player = { x: next.x, z: next.z, heading: next.heading };
+      walker.stop();
+    },
+
+    lookFromBehind: () => follow.center(player.heading),
+    lookAround: (turn, rise) => follow.drag(turn, rise),
 
     render() {
       if (dirty.has(me)) rebuild(me);
@@ -263,6 +310,13 @@ export function createVillage(
 
     house: (plot) => plots[plot],
 
+    feel(x, y, z, placed, broken) {
+      const o = plotOrigin(me);
+      const at = [o.x + x + 0.5, y + 0.5, o.z + z + 0.5] as const;
+      if (placed !== Block.Empty) effects.place(...at, BLOCK_COLORS[placed]);
+      else effects.break(...at, BLOCK_COLORS[broken]);
+    },
+
     setFloat(float) {
       tackle.float = float;
     },
@@ -324,7 +378,7 @@ function targetMarker() {
 }
 
 /** 다른 아이들: 길을 따라 네모나게 돈다 */
-function walker(i: number, time: number): Mover {
+function stroller(i: number, time: number): Mover {
   const left = i % (ROADS.length - 1);
   const top = (i * 5) % (ROADS.length - 1);
   const x0 = ROADS[left];

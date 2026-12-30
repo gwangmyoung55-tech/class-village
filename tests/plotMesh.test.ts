@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { DOOR_UPPER, tileUv } from '../src/client/blockArt';
 import { buildPlotMesh, type PlotMesh } from '../src/client/plotMesh';
 import { Block, PlotGrid } from '../src/shared/plotGrid';
 
@@ -38,31 +39,44 @@ test('모든 면이 바깥쪽을 향한다', () => {
   }
 });
 
-test('문과 창문의 덧그림은 보이는 옆면에만, 면보다 살짝 앞에 그린다', () => {
-  for (const [block, extra] of [[Block.Window, 2], [Block.Door, 2], [Block.Glass, 1], [Block.Wood, 0]]) {
-    const g = new PlotGrid();
-    g.set(3, 2, 5, block);
-    const m = buildPlotMesh(g);
-    expect(faces(m)).toBe(6 + 4 * extra);
-    for (let i = 0; i < m.positions.length; i += 3) {
-      const out = [3.5, 2.5, 5.5].reduce((s, mid, k) => s + (m.positions[i + k] - mid) * m.normals[i + k], 0);
-      expect(out).toBeGreaterThan(0.499);
-      expect(out).toBeLessThan(0.52);
-    }
-    // 옆이 모두 막히면 덧그림도 없다
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.set(3 + dx, 2, 5 + dz, Block.Wood);
-    if (block !== Block.Door) expect(faces(buildPlotMesh(g))).toBe(4 * 5 + 2);
-  }
-});
-
-test('문 옆 블록은 문 쪽 면도 그린다', () => {
+test('비치는 블록은 뒤에 모으고, 붙어 있는 블록의 면도 그린다', () => {
   const g = new PlotGrid();
   g.set(3, 0, 5, Block.Stone);
   g.set(4, 0, 5, Block.Wood);
-  const closed = faces(buildPlotMesh(g));
+  expect(faces(buildPlotMesh(g))).toBe(10);
+  for (const clear of [Block.Glass, Block.Window]) {
+    g.set(4, 0, 5, clear);
+    const m = buildPlotMesh(g);
+    expect(m.clearFrom).toBe(6 * 6);
+    expect(faces(m)).toBe(6 + 5);
+  }
   g.set(4, 0, 5, Block.Door);
-  const door = faces(buildPlotMesh(g));
-  expect(closed).toBe(10);
-  // 돌 6면 + 문은 돌에 닿지 않은 5면과 옆면 셋의 덧그림 둘씩
-  expect(door).toBe(6 + 5 + 3 * 2);
+  const m = buildPlotMesh(g);
+  expect([faces(m), m.clearFrom]).toEqual([6 + 5, 11 * 6]);
+});
+
+test('블록마다 제 그림을 쓰고, 문 위의 문은 위쪽 반이다', () => {
+  const g = new PlotGrid();
+  g.set(0, 0, 0, Block.Door);
+  g.set(0, 1, 0, Block.Door);
+  g.set(5, 0, 5, Block.Wood);
+  const { positions: p, normals: n, uvs } = buildPlotMesh(g);
+  for (let i = 0; i < p.length / 3; i += 4) {
+    const mid = [0, 1, 2].map((k) => (p[i * 3 + k] + p[(i + 2) * 3 + k]) / 2 - n[i * 3 + k] / 2);
+    const tile = mid[0] > 1 ? Block.Wood : mid[1] > 1 ? DOOR_UPPER : Block.Door;
+    const [left, bottom, right, top] = tileUv(tile, n[i * 3 + 1] ? 'top' : 'side');
+    const seen = Array.from(uvs.slice(i * 2, i * 2 + 8));
+    [left, bottom, right, bottom, right, top, left, top].forEach((v, k) => expect(seen[k]).toBeCloseTo(v));
+  }
+});
+
+test('막힌 구석과 땅에 닿는 곳은 어둡다', () => {
+  const high = new PlotGrid();
+  high.set(3, 4, 5, Block.Wood);
+  const plain = Math.min(...buildPlotMesh(high).colors);
+  high.set(4, 5, 5, Block.Wood);
+  expect(Math.min(...buildPlotMesh(high).colors)).toBeLessThan(plain * 0.9);
+  const low = new PlotGrid();
+  low.set(3, 0, 5, Block.Wood);
+  expect(Math.min(...buildPlotMesh(low).colors)).toBeLessThan(plain * 0.9);
 });

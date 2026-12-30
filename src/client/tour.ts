@@ -1,4 +1,4 @@
-import type { Mover, MoveInput } from '../shared/movement';
+import { MAX_DT, turnTo, type Mover, type Step } from '../shared/movement';
 
 type Stop = { x: number; z: number; look: number };
 
@@ -10,6 +10,7 @@ const PLAZA: Stop = { x: -16, z: -16, look: (Math.PI * 3) / 4 };
 export const STOPS: Stop[] = [CORNER, EDGE, PLAZA, EDGE];
 const ARRIVED = 1.5;
 const LOOK_SECONDS = 5;
+const TURN_SPEED = 2.5;
 
 /** 속도를 잴 때 언제나 같은 길로 걷게 하는 자동 조종 */
 export class Tour {
@@ -17,26 +18,19 @@ export class Tour {
   private at = 0;
   private looked = 0;
 
-  steer(m: Mover, dt: number): MoveInput {
+  steer(m: Mover, dt: number): Step {
+    const turned = (diff: number) => m.heading + Math.max(-1, Math.min(1, diff * 3)) * TURN_SPEED * Math.min(dt, MAX_DT);
     const stop = STOPS[this.at];
     if (Math.hypot(stop.x - m.x, stop.z - m.z) < ARRIVED) {
-      const diff = angle(stop.look - m.heading);
+      const diff = turnTo(m.heading, stop.look);
       if (Math.abs(diff) < 0.05) this.looked += dt;
-      if (this.looked < LOOK_SECONDS) return { forward: 0, turn: turnBy(diff) };
+      if (this.looked < LOOK_SECONDS) return { speed: 0, heading: turned(diff) };
       this.looked = 0;
       this.at = (this.at + 1) % STOPS.length;
     }
     const { x, z } = STOPS[this.at];
-    const diff = angle(Math.atan2(x - m.x, -(z - m.z)) - m.heading);
+    const diff = turnTo(m.heading, Math.atan2(x - m.x, -(z - m.z)));
     // 많이 돌아야 하면 제자리에서 먼저 돈다
-    return { forward: Math.abs(diff) < 0.3 ? 1 : 0, turn: turnBy(diff) };
+    return { speed: Math.abs(diff) < 0.3 ? 1 : 0, heading: turned(diff) };
   }
-}
-
-function angle(a: number): number {
-  return Math.atan2(Math.sin(a), Math.cos(a));
-}
-
-function turnBy(diff: number): number {
-  return Math.max(-1, Math.min(1, diff * 3));
 }
