@@ -7,15 +7,19 @@ export function lookAround(canvas: HTMLElement, isActive: () => boolean, turn: (
   let dragging: number | undefined;
   let last = { x: 0, y: 0 };
   canvas.addEventListener('pointerdown', (e) => {
-    if (!isActive() || dragging !== undefined) return;
+    if (e.button !== 0 || !isActive() || dragging !== undefined) return;
     dragging = e.pointerId;
     last = { x: e.clientX, y: e.clientY };
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId !== dragging) return;
+    if (e.buttons === 0) return void (dragging = undefined);
     if (isActive()) turn((last.x - e.clientX) / PIXELS_PER_RADIAN, (e.clientY - last.y) / PIXELS_PER_CELL);
     last = { x: e.clientX, y: e.clientY };
   });
-  canvas.addEventListener('lostpointercapture', () => (dragging = undefined));
+  canvas.addEventListener('lostpointercapture', (e) => {
+    if (e.pointerId === dragging) dragging = undefined;
+  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 }

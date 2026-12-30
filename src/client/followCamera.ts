@@ -1,4 +1,4 @@
-import { turnTo, type Mover } from '../shared/movement';
+import { nearestQuarter, turnTo, type Mover } from '../shared/movement';
 import type { BlockAt } from '../shared/village';
 
 const BACK = 5;
@@ -7,11 +7,9 @@ const EYE = 1.3;
 /** 등 뒤로 가 달라고 했을 때 */
 const CENTER_RATE = 6;
 /** 옆으로 걸을 때 1초에 등 뒤로 돌아오는 각도 */
-const TRAIL_SPEED = 1.1;
+const TRAIL_SPEED = 1.5;
 /** 이보다 뒤쪽으로 걸으면 내게 다가오는 것이라 돌지 않는다 */
 const TOWARD_ME = 2.6;
-/** 집을 지을 때는 거의 앞으로 걸을 때만 방향을 맞춘다 */
-const NEARLY_AHEAD = 0.5;
 const TILT = { min: -1.6, max: 4 };
 const TILT_RATE = 1.5;
 const RETURN_RATE = 3;
@@ -21,7 +19,7 @@ const CLEARANCE = 0.25;
 
 /** 캐릭터 뒤를 부드럽게 따라가고, 집에 가리면 캐릭터 쪽으로 다가온다. */
 export class FollowCamera {
-  /** 카메라가 보는 방향 */
+  /** 지금 카메라가 보는 방향 */
   heading: number;
   /** 이 방향까지 돌아가는 중 */
   private goal?: number;
@@ -40,6 +38,11 @@ export class FollowCamera {
     return this.reach < 0.2;
   }
 
+  /** 카메라가 보는 방향. 돌아가는 중이면 다 돌았을 때의 방향 */
+  get view(): number {
+    return this.goal ?? this.heading;
+  }
+
   /** 끌어서 둘러본다. turn은 라디안, rise는 칸 */
   drag(turn: number, rise: number): void {
     this.goal = undefined;
@@ -52,12 +55,12 @@ export class FollowCamera {
     this.goal = heading;
   }
 
-  /** 걷는 동안 천천히 등 뒤로 돌아온다. steady면 옆으로 걸을 때 돌지 않는다. */
+  /** 걷는 동안 천천히 등 뒤로 돌아온다. steady면 등 뒤로 가지 않고 집의 가로세로에 맞춘다. */
   trail(going: number, dt: number, steady: boolean): void {
     this.tilt *= Math.exp(-TILT_RATE * dt);
     if (this.goal !== undefined) return;
-    const off = turnTo(this.heading, going);
-    if (Math.abs(off) > (steady ? NEARLY_AHEAD : TOWARD_ME)) return;
+    const off = turnTo(this.heading, steady ? nearestQuarter(this.heading) : going);
+    if (Math.abs(off) > TOWARD_ME) return;
     // 돌아야 할 각도를 넘겨 돌지 않는다
     this.heading += Math.sin(off) * Math.min(1, TRAIL_SPEED * dt);
   }

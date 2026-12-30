@@ -27,6 +27,16 @@ const FACES: { n: number[]; corners: number[][] }[] = [
   { n: [0, 0, -1], corners: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] },
 ];
 
+/** 꼭짓점마다, 그 면 앞에서 맞닿은 세 칸까지의 거리. 뒤의 하나는 대각선 칸이다. */
+const AROUND = FACES.map(({ n, corners }) =>
+  corners.map((corner) => {
+    const [i, j] = [0, 1, 2].filter((k) => n[k] === 0);
+    const at = (di: number, dj: number) => n.map((v, k) => v + (k === i ? di : k === j ? dj : 0));
+    const [a, b] = [corner[i] ? 1 : -1, corner[j] ? 1 : -1];
+    return [...at(a, 0), ...at(0, b), ...at(a, b)];
+  }),
+);
+
 /** 집터 하나를 보이는 면만 모아 한 덩어리로 만든다. */
 export function buildPlotMesh(g: PlotGrid): PlotMesh {
   const positions: number[] = [];
@@ -38,45 +48,43 @@ export function buildPlotMesh(g: PlotGrid): PlotMesh {
   const shades = (x: number, y: number, z: number) => {
     const b = g.get(x, y, z);
     // 땅에 닿는 곳도 어둡게 해서 떠 보이지 않게 한다
-    return y < 0 || (b !== Block.Empty && b !== Block.Door && !isClear(b));
+    return y < 0 || (b !== Block.Empty && b !== Block.Door && !isClear(b)) ? 1 : 0;
   };
+
+  const light = [1, 1, 1, 1];
 
   for (let y = 0; y < PLOT_H; y++)
     for (let z = 0; z < PLOT_D; z++)
       for (let x = 0; x < PLOT_W; x++) {
         const block = g.get(x, y, z);
         if (block === Block.Empty) continue;
-        const cell = [x, y, z];
         const tile = block === Block.Door && g.get(x, y - 1, z) === Block.Door ? DOOR_UPPER : block;
         // 같은 그림이 되풀이되어 보이지 않도록 칸마다 밝기를 아주 조금 달리한다
         const own = 0.97 + (((x * 7 + y * 13 + z * 5) % 7) / 6) * 0.06;
-        for (const { n, corners } of FACES) {
+        for (let f = 0; f < FACES.length; f++) {
+          const { n, corners } = FACES[f];
           const next = g.get(x + n[0], y + n[1], z + n[2]);
           // 비치는 블록과, 지나다니는 자리인 문 옆에서는 붙어 있는 면도 보인다
           if (next !== Block.Empty && (next === block || !(next === Block.Door || isClear(next)))) continue;
           const first = positions.length / 3;
           const [left, bottom, right, top] = tileUv(tile, n[1] ? 'top' : 'side');
-          const light = corners.map((corner) => {
-            const [i, j] = [0, 1, 2].filter((k) => n[k] === 0);
-            const at = (di: number, dj: number) => {
-              const p = cell.map((c, k) => c + n[k]);
-              p[i] += di * (corner[i] ? 1 : -1);
-              p[j] += dj * (corner[j] ? 1 : -1);
-              return shades(p[0], p[1], p[2]) ? 1 : 0;
-            };
-            const [a, b] = [at(1, 0), at(0, 1)];
-            return CORNER_LIGHT[a && b ? 0 : 3 - a - b - at(1, 1)];
-          });
+          for (let k = 0; k < 4; k++) {
+            const d = AROUND[f][k];
+            const a = shades(x + d[0], y + d[1], z + d[2]);
+            const b = shades(x + d[3], y + d[4], z + d[5]);
+            light[k] = CORNER_LIGHT[a && b ? 0 : 3 - a - b - shades(x + d[6], y + d[7], z + d[8])];
+          }
           corners.forEach((corner, k) => {
             positions.push(x + corner[0], y + corner[1], z + corner[2]);
-            normals.push(...n);
+            normals.push(n[0], n[1], n[2]);
             const c = linear(Math.min(1, light[k] * own));
             colors.push(c, c, c);
             uvs.push(k === 0 || k === 3 ? left : right, k < 2 ? bottom : top);
           });
           // 구석의 그늘이 고르게 번지도록 밝은 쪽 대각선으로 나눈다
-          const order = light[0] + light[2] >= light[1] + light[3] ? [0, 1, 2, 0, 2, 3] : [1, 2, 3, 1, 3, 0];
-          (isClear(block) ? clear : plain).push(...order.map((o) => first + o));
+          const into = isClear(block) ? clear : plain;
+          if (light[0] + light[2] >= light[1] + light[3]) into.push(first, first + 1, first + 2, first, first + 2, first + 3);
+          else into.push(first + 1, first + 2, first + 3, first + 1, first + 3, first);
         }
       }
 

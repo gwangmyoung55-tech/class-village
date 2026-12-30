@@ -290,8 +290,8 @@ function start(): void {
     // 막아 둔 동안 톡 누른 키가 남지 않도록 언제나 읽는다
     const stick = keyboard.read();
     const input = playing && !builder.goingHome ? { ...stick, keepFacing: builder.keepsFacing } : STILL;
-    // 줄을 던져 둔 동안 돌아서면 찌가 보이지 않으므로 앞뒤로 걸을 때만 받는다
-    village.update(dt, angler.isOut ? { ...input, right: 0 } : input);
+    // 줄을 던져 둔 동안 돌아서면 찌가 보이지 않으므로 강을 본 채 앞뒤로만 걷는다
+    village.update(dt, angler.isOut ? { ...input, right: 0, keepFacing: true } : input);
     angler.update(now, playing && !builder.goingHome);
     builder.update(now);
     showActivity();

@@ -36,16 +36,17 @@ test('몸만 돌리면 카메라는 그대로 있다', () => {
   expect(cam.heading).toBe(0);
 });
 
-test('걸으면 천천히 등 뒤로 돌아오지만, 내 쪽으로 걸어올 때와 집을 지으며 옆으로 걸을 때는 돌지 않는다', () => {
-  const after = (going: number, steady: boolean) => {
-    const cam = new FollowCamera(player);
+test('걸으면 천천히 등 뒤로 돌아오지만 내 쪽으로 걸어올 때는 돌지 않고, 집을 지을 때는 가로세로에 맞춘다', () => {
+  const after = (going: number, steady: boolean, heading = 0) => {
+    const cam = new FollowCamera({ ...player, heading });
     for (let i = 0; i < 300; i++) cam.trail(going, 1 / 60, steady);
     return cam.heading;
   };
   expect(after(1, false)).toBeCloseTo(1, 1);
   expect(after(Math.PI, false)).toBe(0);
   expect(after(Math.PI / 2, true)).toBe(0);
-  expect(after(0.4, true)).toBeCloseTo(0.4, 1);
+  expect(after(Math.PI / 2, true, 0.6)).toBeCloseTo(0, 1);
+  expect(after(0, true, 1)).toBeCloseTo(Math.PI / 2, 1);
 });
 
 test('끌면 그만큼 돌고, 위아래로는 정한 만큼만 움직인다', () => {

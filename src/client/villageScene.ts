@@ -84,6 +84,8 @@ const REBUILDS_PER_FRAME = 2;
 const BUILD_VIEW = 2.5;
 /** 집터에서 이만큼 떨어진 데까지는 집을 짓는 것으로 보고 곧게 걷는다 */
 const BUILD_AROUND = 1.5;
+/** 블록 그림에서 이보다 옅은 곳은 유리다 */
+const SEE_THROUGH = 0.7;
 
 /** 3D를 쓸 수 없는 기기에서는 오류를 던진다. */
 export function createVillage(
@@ -118,8 +120,9 @@ export function createVillage(
   art.colorSpace = THREE.SRGBColorSpace;
   art.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   const houseMaterial = [
-    new THREE.MeshLambertMaterial({ vertexColors: true, map: art }),
-    new THREE.MeshLambertMaterial({ vertexColors: true, map: art, transparent: true }),
+    // 창틀은 막힌 블록과 함께 그린다
+    new THREE.MeshLambertMaterial({ vertexColors: true, map: art, alphaTest: SEE_THROUGH }),
+    paneMaterial(art),
   ];
   const houses = plots.map((_, i) => {
     const house = new THREE.Mesh(new THREE.BufferGeometry(), houseMaterial);
@@ -139,7 +142,7 @@ export function createVillage(
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    if (clearFrom > 0) geometry.addGroup(0, clearFrom, 0);
+    geometry.addGroup(0, indices.length, 0);
     if (indices.length > clearFrom) geometry.addGroup(clearFrom, indices.length - clearFrom, 1);
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     houses[i].geometry = geometry;
@@ -183,7 +186,7 @@ export function createVillage(
         player = stepMover(before, input, dt, solid);
         follow.center(player.heading);
       } else {
-        player = walker.step(before, input, follow.heading, building, dt, solid);
+        player = walker.step(before, input, follow.view, building, dt, solid);
         if (walker.going !== undefined) follow.trail(walker.going, dt, building);
       }
       const now = player;
@@ -226,7 +229,10 @@ export function createVillage(
     },
 
     lookFromBehind: () => follow.center(player.heading),
-    lookAround: (turn, rise) => follow.drag(turn, rise),
+    lookAround(turn, rise) {
+      follow.drag(turn, rise);
+      walker.swing(turn);
+    },
 
     render() {
       if (dirty.has(me)) rebuild(me);
@@ -346,6 +352,18 @@ export function createVillage(
   };
   village.resize();
   return village;
+}
+
+/** 창틀을 뺀 유리만 그린다. 깊이를 남기지 않아서 유리 너머의 유리도 보인다. */
+function paneMaterial(map: THREE.Texture): THREE.Material {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, map, transparent: true, depthWrite: false });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `if (diffuseColor.a >= ${SEE_THROUGH}) discard;`,
+    );
+  };
+  return material;
 }
 
 /** 놓일 자리에서 반짝이는 네모와, 높이를 가늠하게 하는 바닥 표시 */

@@ -1,6 +1,9 @@
 import { beforeEach, expect, test } from 'vitest';
+import { FollowCamera } from '../src/client/followCamera';
 import { Walker, type Stick } from '../src/client/walker';
+import { targetCell } from '../src/shared/build';
 import type { Mover } from '../src/shared/movement';
+import { plotOrigin } from '../src/shared/village';
 
 const UP: Stick = { ahead: 1, right: 0 };
 const DOWN: Stick = { ahead: -1, right: 0 };
@@ -91,4 +94,59 @@ test('도는 도중에 놓기 키를 눌러도 끝까지 돈다', () => {
   hold(LEFT, 0.05);
   hold({ ...NONE, keepFacing: true }, 0.5);
   expect(m.heading).toBeCloseTo(-Math.PI / 2);
+});
+
+/** 실제 게임처럼 카메라가 따라오게 하며 걷는다 */
+function follow(cam: FollowCamera, stick: Stick, seconds: number, straight = false, each = () => {}): void {
+  for (let i = 0; i < seconds * 60; i++) {
+    m = w.step(m, stick, cam.view, straight, 1 / 60, () => false);
+    if (w.going !== undefined) cam.trail(w.going, 1 / 60, straight);
+    cam.update(m, 1 / 60, () => false);
+    each();
+  }
+}
+
+test('옆으로 계속 걸으면 화면은 등 뒤로 오지만 걸음은 곧다', () => {
+  const cam = new FollowCamera(m);
+  follow(cam, LEFT, 5);
+  expect(m.x).toBeLessThan(-20);
+  expect(Math.abs(m.z)).toBeLessThan(0.5);
+  expect(cam.heading).toBeCloseTo(-Math.PI / 2, 1);
+  // 다시 누르면 그때의 화면을 기준으로 왼쪽이다
+  follow(cam, NONE, 0.2);
+  follow(cam, LEFT, 1);
+  expect(Math.cos(m.heading)).toBeCloseTo(-1, 1);
+});
+
+test('걸으며 화면을 끌면 걷는 쪽도 돈다', () => {
+  hold(UP, 0.5);
+  w.swing(1);
+  hold(UP, 0.5);
+  expect(m.heading).toBeCloseTo(1);
+});
+
+test.each([0.4, 0.7, 1.2, 2.5])('화면이 %f만큼 비뚤어도 놓으며 걸으면 한 줄로 이어진다', (view) => {
+  const o = plotOrigin(0);
+  m = { x: o.x + 6.5, z: o.z + 6.5, heading: view };
+  const cam = new FollowCamera(m);
+  follow(cam, UP, 0.3, true);
+  follow(cam, NONE, 0.3, true);
+  const cells: { x: number; z: number }[] = [];
+  follow(cam, { ahead: 0, right: 1, keepFacing: true }, 0.8, true, () => {
+    const cell = targetCell(m, 0);
+    if (cell) cells.push(cell);
+  });
+  const spread = (k: 'x' | 'z') => new Set(cells.map((c) => c[k])).size;
+  expect(Math.min(spread('x'), spread('z'))).toBe(1);
+  expect(Math.max(spread('x'), spread('z'))).toBeGreaterThan(2);
+});
+
+test('대각선으로 걷다 두 키를 조금 다르게 떼어도 보던 쪽을 본다', () => {
+  hold({ ahead: 1, right: 1 }, 0.5);
+  hold({ ahead: 0, right: 1 }, 0.04);
+  hold(NONE, 0.5);
+  expect(m.heading).toBeCloseTo(Math.PI / 4);
+  hold({ ahead: 1, right: 1 }, 0.5);
+  hold({ ahead: 0, right: 1 }, 0.5);
+  expect(m.heading).toBeCloseTo(Math.PI / 2);
 });

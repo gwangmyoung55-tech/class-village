@@ -42,3 +42,6 @@ export function turnTo(from: number, to: number): number {
   const turn = to - from;
   return turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI));
 }
+
+/** 동서남북 가운데 가장 가까운 방향 */
+export const nearestQuarter = (heading: number): number => Math.round(heading / (Math.PI / 2)) * (Math.PI / 2);
