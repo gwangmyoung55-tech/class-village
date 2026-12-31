@@ -36,6 +36,12 @@ export class StockStore {
     return true;
   }
 
+  /** 물고기 번호마다 그만큼 덜어 낸다. */
+  pay(student: number, paid: number[]): void {
+    const { fish } = this.read(student);
+    this.sql.exec('UPDATE stock SET fish = ? WHERE student = ?', JSON.stringify(fish.map((n, i) => n - paid[i])), student);
+  }
+
   /** 물고기를 색 블록으로 바꾸고 받은 수를 돌려준다. kind가 null이면 모두 */
   trade(student: number, kind: number | null): number {
     const { fish } = this.read(student);

@@ -8,7 +8,7 @@ const AT = { x: 0, z: 0, heading: 0 };
 const meshes = (c: Characters) => c.object.children as THREE.InstancedMesh[];
 const drawn = (c: Characters) => meshes(c).reduce((sum, m) => sum + (m.visible ? m.count : 0), 0);
 const matrices = (c: Characters) => meshes(c).map((m) => [...m.instanceMatrix.array.slice(0, m.count * 16)]);
-const look = (style: number, outfit: number) => ({ style, hair: 0, outfit, shirt: 0 });
+const look = (style: number, outfit: number) => ({ style, hair: 0, outfit, shirt: 0, hat: -1, face: -1, back: -1 });
 
 test('어떤 모습이든 가볍다', () => {
   STYLE_NAMES.forEach((_, s) => OUTFIT_NAMES.forEach((_, o) => {

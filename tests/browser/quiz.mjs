@@ -30,7 +30,7 @@ async function enter(page, name, i) {
   await page.getByRole('button', { name, exact: true }).click();
   await page.getByLabel('비밀번호').fill(pinOf(i));
   await page.keyboard.press('Enter');
-  await page.getByText('블록 20 · 미끼 1').waitFor();
+  await page.getByText('블록 20 · 미끼 3').waitFor();
 }
 const says = (page, text) => page.getByRole('dialog').getByText(text).waitFor();
 const type = async (page, text) => {
@@ -55,7 +55,7 @@ await Promise.all([
     assert.equal(await page.getByRole('dialog').getByRole('img').first().getAttribute('aria-label'), '2분의 1');
     await type(page, '6/8');
     await says(page, '정답이에요! 블록 20개와 미끼 1개를 받았어요');
-    await page.getByText('블록 40 · 미끼 2').waitFor();
+    await page.getByText('블록 40 · 미끼 4').waitFor();
     await next(page);
     await says(page, '더해 보세요');
     assert.equal(await page.getByLabel('답', { exact: true }).inputValue(), '');
@@ -105,7 +105,7 @@ await Promise.all([
     await says(page, '더해 보세요');
     await ready(page);
     await type(page, '3/4');
-    await page.getByText('블록 40 · 미끼 2').waitFor();
+    await page.getByText('블록 40 · 미끼 4').waitFor();
     assert.deepEqual(page.problems, []);
     await page.context().close();
   }),
@@ -137,7 +137,7 @@ await Promise.all([
     await page.keyboard.press('2');
     await page.waitForTimeout(200);
     assert.equal(count(page.sent, '"say"'), 1);
-    await page.getByText('블록 60 · 미끼 3').waitFor();
+    await page.getByText('블록 60 · 미끼 5').waitFor();
     await page.context().close();
   }),
 
@@ -157,7 +157,7 @@ await Promise.all([
     await says(page, '더해 보세요');
     await type(page, '3/4');
     await says(page, '정답이에요!');
-    await page.getByText('블록 40 · 미끼 2').waitFor();
+    await page.getByText('블록 40 · 미끼 4').waitFor();
     assert.ok(cut >= 2, '답을 다시 보내지 않음');
     await page.context().close();
   }),

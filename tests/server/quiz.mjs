@@ -27,20 +27,20 @@ await Promise.all([
   check('맞히면 재료를 받고, 같은 답을 여러 번 보내도 한 번만 받는다', async () => {
     const code = await make(teacher());
     const [a, b] = [await join(server.url, code, '하람', 0), await join(server.url, code, '도윤', 1)];
-    assert.deepEqual(await stock(a), { blocks: 20, bait: 1 });
+    assert.deepEqual(await stock(a), { blocks: 20, bait: 3 });
     const p = await ask(a);
     assert.deepEqual(p, { id: 1, unit: '선생님 문제', text: '3 + 4', attempt: 1, waitMs: 0 });
     for (let i = 0; i < 10; i++) reply(a, p.id, 1, ' 7 ');
     await a.wait('result', (m) => m.result.kind === 'right');
-    assert.deepEqual(await stock(a), { blocks: 40, bait: 2 });
+    assert.deepEqual(await stock(a), { blocks: 40, bait: 4 });
     // 끊겼다 다시 들어와 같은 답을 또 보내도 결과만 다시 온다
     a.close();
     const again = await connect(server.url, code, a.token);
     reply(again, p.id, 1, '7');
     assert.equal((await again.wait('result')).result.kind, 'right');
-    assert.deepEqual(await stock(again), { blocks: 40, bait: 2 });
+    assert.deepEqual(await stock(again), { blocks: 40, bait: 4 });
     // 다른 아이에게는 아무것도 가지 않는다
-    assert.deepEqual(await stock(b), { blocks: 20, bait: 1 });
+    assert.deepEqual(await stock(b), { blocks: 20, bait: 3 });
     assert.equal(b.of('problem').length + b.of('result').length, 0);
     assert.equal(b.of('stock').length, 1);
   }),
@@ -55,12 +55,12 @@ await Promise.all([
     assert.ok(!JSON.stringify(a.got).includes('비밀풀이'));
     reply(a, id, 2, '7'); // 기다리지 않고 답함
     await a.wait('problem', (m) => m.problem.attempt === 2 && m.problem.waitMs > 3000);
-    assert.deepEqual(await stock(a), { blocks: 20, bait: 1 });
+    assert.deepEqual(await stock(a), { blocks: 20, bait: 3 });
     await sleep(5000);
     reply(a, id, 2, '9');
     const over = (await a.wait('result', (m) => m.result.attempt === 2)).result;
     assert.deepEqual([over.kind, over.answer, over.solution], ['solution', '7', '비밀풀이']);
-    assert.deepEqual(await stock(a), { blocks: 20, bait: 1 });
+    assert.deepEqual(await stock(a), { blocks: 20, bait: 3 });
     assert.equal((await ask(a)).id, 2);
   }),
 
@@ -101,7 +101,7 @@ await Promise.all([
       { t: 'answer', id, attempt: 1, text: '7'.repeat(41) }, { t: 'answer', id, attempt: 1, text: 7 },
       { t: 'answer', id, attempt: 1 }, { t: 'stock', blocks: 999, bait: 9 }, { t: 'answer', id, attempt: 1, text: '9'.repeat(40) },
     ]) a.send(bad);
-    assert.deepEqual(await stock(a), { blocks: 20, bait: 1 });
+    assert.deepEqual(await stock(a), { blocks: 20, bait: 3 });
     assert.equal(a.closed, false);
     const nobody = await connect(server.url, code);
     nobody.send({ t: 'ask' });
@@ -133,7 +133,7 @@ await check('서버를 껐다 켜도 재료와 풀던 문제가 그대로다', a
   await stop({ keep: true });
   server = await startServer({ port, folder });
   const b = await connect(server.url, code, token);
-  assert.deepEqual(await stock(b), { blocks: 40, bait: 2 });
+  assert.deepEqual(await stock(b), { blocks: 40, bait: 4 });
   assert.deepEqual(await ask(b), second);
 });
 
@@ -156,7 +156,7 @@ await check('재료 표가 생기기 전에 만든 반도 처음 재료를 가�
   assert.ok(old > 0);
   server = await startServer({ port, folder });
   const a = await connect(server.url, code, token);
-  assert.deepEqual(await stock(a), { blocks: 20, bait: 1 });
+  assert.deepEqual(await stock(a), { blocks: 20, bait: 3 });
   assert.equal((await ask(a)).id, 1);
 });
 

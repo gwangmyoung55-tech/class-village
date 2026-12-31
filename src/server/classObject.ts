@@ -2,15 +2,18 @@ import { DurableObject } from 'cloudflare:workers';
 import { EXTEND_MINUTES, type ClassCommand, type ClassView, type CommandDone, type Pin, type Results } from '../shared/staff';
 import { canGive } from '../shared/bridge';
 import { overlaps, REACH } from '../shared/build';
-import { canTrade, fishingSpot, pickFish } from '../shared/fishing';
+import { canShop, canTrade, fishingSpot, pickFish } from '../shared/fishing';
+import { FREE_BAIT } from '../shared/constants';
+import { HOUSE_BLOCKS, KEEPSAKE, VISITS } from '../shared/items';
 import { blocked } from '../shared/movement';
 import { Block } from '../shared/plotGrid';
 import {
-  parseClientMessage, type BuiltCell, type ByeReason, type ClientMessage, type FishingMiss, type GiveRefusal, type Look, type Person, type Refusal,
+  parseClientMessage, type BuiltCell, type ByeReason, type ClientMessage, type FishingMiss, type BuyRefusal, type GiveRefusal, type Look, type LookChoice, type Person, type Refusal,
   type ServerMessage,
 } from '../shared/protocol';
 import { Room } from '../shared/room';
-import { makeSolid, plotFront, plotOrigin } from '../shared/village';
+import { makeSolid, plotAt, plotFront, plotOrigin } from '../shared/village';
+import { ItemStore } from './itemStore';
 import { BridgeStore } from './bridgeStore';
 import { Fishing } from './fishing';
 import { HouseStore } from './houseStore';
@@ -29,15 +32,11 @@ export type NewClass = {
 };
 export type ClassInfo = { name: string; open: boolean; students: string[] };
 /** device는 기기가 스스로 정한 난수. 전에 들어왔던 기기인지 알아보는 데만 쓴다. */
-export type EnterRequest = { name: string; pin: string; look?: Partial<Look>; device?: string };
+export type EnterRequest = { name: string; pin: string; look?: LookChoice; device?: string };
 export type EnterResult = { token: string } | { error: 'none' | 'closed' | 'wrong' | 'locked' };
 
-type StudentRow = LockedRow & {
+type StudentRow = LockedRow & Look & {
   name: string;
-  style: number;
-  hair: number;
-  outfit: number;
-  shirt: number;
   x: number;
   z: number;
   heading: number;
@@ -54,6 +53,9 @@ const SEND_EVERY_MS = 100;
  */
 const ABUSE_PER_SECOND = 600;
 const SILENT_MS = 30_000;
+/** 한꺼번에 갈아입을 수 있는 횟수와 1초마다 되찾는 횟수 */
+const CHANGES = 40;
+const CHANGES_PER_SECOND = 3;
 const SWEEP_EVERY_MS = 5_000;
 const MINUTE = 60_000;
 /** 연장을 되풀이해도 이보다 오래 열어 둘 수 없다 */
@@ -68,12 +70,14 @@ export class ClassObject extends DurableObject {
   private readonly houses = new HouseStore(this.ctx.storage);
   private readonly bridge = new BridgeStore(this.ctx.storage);
   private readonly roster = new Roster(this.ctx.storage);
+  private readonly items = new ItemStore(this.ctx.storage, this.stocks);
   private readonly gate = new PasswordGate(this.sql, 'students', 'student');
   private readonly solid = makeSolid(this.houses.plots, () => this.bridge.open);
   private readonly room = new Room(this.solid);
   /** 아직 알리지 않은 바뀐 칸 */
   private built: BuiltCell[] = [];
   private readonly traffic = new WeakMap<WebSocket, { from: number; count: number }>();
+  private readonly changes = new Map<number, { left: number; at: number }>();
   private readonly greeting = new WeakSet<WebSocket>();
   private bridgeGrew = false;
   private sending = false;
@@ -100,6 +104,7 @@ export class ClassObject extends DurableObject {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('info') WHERE name = 'opened_at'").toArray().length)
       this.sql.exec('ALTER TABLE info ADD COLUMN opened_at INTEGER NOT NULL DEFAULT 0');
     this.roster.prepare();
+    this.items.prepare();
   }
 
   /** 같은 코드의 반이 이미 있으면 false */
@@ -257,6 +262,7 @@ export class ClassObject extends DurableObject {
       case 'removeStudent':
         this.signOut(c.id);
         this.roster.remove(c.id);
+        this.items.forget(c.id);
         this.houses.clear(c.id);
         this.showHouse(c.id);
         this.broadcast({ t: 'signs', plots: this.roster.signs() });
@@ -374,6 +380,10 @@ export class ClassObject extends DurableObject {
       this.trade(ws, person.id, m);
     } else if (m.t === 'give') {
       this.give(ws, person.id, m);
+    } else if (m.t === 'buy') {
+      this.buy(ws, person.id, m);
+    } else if (m.t === 'wear') {
+      this.wear(ws, person.id, m.look);
     } else if (m.t === 'ask') {
       this.sendProblem(ws, person.id);
     } else if (m.t === 'answer') {
@@ -385,6 +395,7 @@ export class ClassObject extends DurableObject {
       if (this.room.say(person.id, Date.now())) this.broadcast({ t: 'said', id: person.id, phrase: m.phrase });
     } else if (this.room.move(person.id, m, Date.now()) === 'ok') {
       this.sendSoon();
+      this.lookAround(ws, person.id);
     } else {
       const { x, z, heading } = this.room.get(person.id) ?? person;
       send(ws, { t: 'fix', x, z, heading });
@@ -417,7 +428,7 @@ export class ClassObject extends DurableObject {
       .one();
     // 떠나 있는 동안 그 자리에 벽이 생겼으면 집터 앞에서 시작한다
     const at = blocked(saved.x, saved.z, this.solid) ? plotFront(s.id) : saved;
-    const person: Person = { id: s.id, name: s.name, look: { style: s.style, hair: s.hair, outfit: s.outfit, shirt: s.shirt }, ...at };
+    const person: Person = { id: s.id, name: s.name, look: lookOf(s), ...at };
     this.sweep();
     this.broadcast({ t: 'joined', person });
     this.room.join(person, Date.now());
@@ -426,7 +437,72 @@ export class ClassObject extends DurableObject {
       t: 'welcome', you: person.id, people: this.room.people(), plots: this.roster.signs(), houses: this.houses.encoded(),
       bridge: this.bridge.read(), closesIn: this.openUntil() - Date.now(),
     });
+    const bait = attempt(() => this.items.giveBait(person.id));
     send(ws, { t: 'stock', ...this.stocks.read(person.id) });
+    if (bait) send(ws, { t: 'present', bait: FREE_BAIT });
+    // 기념 소품이 생기기 전에 이미 해낸 아이도 받는다
+    const { fish, colors } = this.stocks.read(person.id);
+    const plot = this.houses.plots[person.id];
+    this.sendItems(ws, person.id, [
+      ...(colors > 0 || fish.some((n) => n > 0) || plot.tally().colors > 0 ? [KEEPSAKE.fish] : []),
+      ...(plot.count() >= HOUSE_BLOCKS ? [KEEPSAKE.house] : []),
+      ...(this.bridge.open ? [KEEPSAKE.bridge] : []),
+    ]);
+  }
+
+  /** 가진 소품을 알린다. earned에서 아직 없는 기념 소품은 준다. */
+  private sendItems(ws: WebSocket, id: number, earned: number[] = []): void {
+    const won = earned.filter((item) => attempt(() => this.items.award(id, item)));
+    send(ws, { t: 'items', owned: [...this.items.owned(id)], ...(won.length && { won }) });
+  }
+
+  /** 막 해낸 일의 기념 소품을 준다. 이미 있으면 아무 일도 없다. */
+  private award(ws: WebSocket, id: number, item: number): void {
+    if (!this.items.owned(id).has(item)) this.sendItems(ws, id, [item]);
+  }
+
+  /** 친구 집터에 왔으면 적어 둔다. */
+  private lookAround(ws: WebSocket, id: number): void {
+    if (this.items.owned(id).has(KEEPSAKE.visits)) return;
+    const plot = plotAt(this.room.get(id)!);
+    if (plot === null || plot === id || !this.items.isNew(id, plot) || !this.roster.has(plot)) return;
+    if ((attempt(() => this.items.visit(id, plot)) ?? 0) >= VISITS) this.award(ws, id, KEEPSAKE.visits);
+  }
+
+  private buy(ws: WebSocket, id: number, { n, item }: { n: number; item: number }): void {
+    const refuse = (why: BuyRefusal) => send(ws, { t: 'bought', n, item, why });
+    const me = this.room.get(id);
+    if (!me || !canShop(me)) return refuse('place');
+    const look = attempt(() => this.items.buy(id, item, me.look)) ?? 'save';
+    if (typeof look === 'string') return refuse(look);
+    send(ws, { t: 'stock', ...this.stocks.read(id) });
+    this.sendItems(ws, id);
+    this.dress(ws, id, look);
+    send(ws, { t: 'bought', n, item });
+  }
+
+  private wear(ws: WebSocket, id: number, look: Look): void {
+    const now = this.room.get(id)?.look;
+    if (!now) return;
+    const same = JSON.stringify(look) === JSON.stringify(lookOf(now));
+    // 바꿀 수 없으면 지금 모습을 돌려주어 기기가 되돌리게 한다
+    if (same || !this.takeTurn(id) || !attempt(() => this.items.wear(id, look))) return send(ws, { t: 'look', id, look: now });
+    this.dress(ws, id, look);
+  }
+
+  private dress(ws: WebSocket, id: number, look: Look): void {
+    this.room.dress(id, look);
+    setTag(ws, { person: this.room.get(id)!, since: tagOf(ws).since });
+    this.broadcast({ t: 'look', id, look });
+  }
+
+  /** 갈아입기를 되풀이해 하루 저장 한도를 다 쓰지 못하게 한다 */
+  private takeTurn(id: number): boolean {
+    const now = Date.now();
+    const p = this.changes.get(id) ?? { left: CHANGES, at: now };
+    const left = Math.min(CHANGES, p.left + ((now - p.at) / 1000) * CHANGES_PER_SECOND);
+    this.changes.set(id, { left: left >= 1 ? left - 1 : left, at: now });
+    return left >= 1;
   }
 
   private build(ws: WebSocket, id: number, m: Extract<ClientMessage, { t: 'build' }>): void {
@@ -437,6 +513,8 @@ export class ClassObject extends DurableObject {
     } else {
       this.built.push([id, x, y, z, block]);
       this.sendSoon();
+      if (block !== Block.Empty && !this.items.owned(id).has(KEEPSAKE.house) && this.houses.plots[id].count() >= HOUSE_BLOCKS)
+        this.award(ws, id, KEEPSAKE.house);
     }
     send(ws, { t: 'stock', ...this.stocks.read(id), n });
   }
@@ -470,6 +548,7 @@ export class ClassObject extends DurableObject {
     if (!landed) return miss(landed === undefined ? 'save' : 'bait');
     send(ws, { t: 'stock', ...this.stocks.read(id) });
     send(ws, { t: 'fished', n, fish });
+    this.award(ws, id, KEEPSAKE.fish);
   }
 
   private trade(ws: WebSocket, id: number, { n, fish }: { n: number; fish: number | null }): void {
@@ -491,6 +570,11 @@ export class ClassObject extends DurableObject {
     send(ws, { t: 'gave', n, blocks: given });
     this.bridgeGrew = true;
     this.sendSoon();
+    if (!this.bridge.open) return;
+    for (const other of this.ctx.getWebSockets()) {
+      const { person } = tagOf(other);
+      if (person) this.award(other, person.id, KEEPSAKE.bridge);
+    }
   }
 
   private sendProblem(ws: WebSocket, student: number): void {
@@ -590,6 +674,8 @@ function attempt<T>(save: () => T): T | undefined {
     console.error('저장하지 못함', e);
   }
 }
+
+const lookOf = ({ style, hair, outfit, shirt, hat, face, back }: Look): Look => ({ style, hair, outfit, shirt, hat, face, back });
 
 function tagOf(ws: WebSocket): Tag {
   return (ws.deserializeAttachment() as Tag | null) ?? { person: null, since: 0 };

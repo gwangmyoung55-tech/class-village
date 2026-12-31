@@ -68,7 +68,7 @@ export class Roster {
   remove(id: number): void {
     const { sql } = this.storage;
     this.storage.transactionSync(() => {
-      for (const table of ['stock', 'quiz', 'finished', 'devices', 'tokens']) sql.exec(`DELETE FROM ${table} WHERE student = ?`, id);
+      for (const table of ['stock', 'quiz', 'finished', 'devices', 'tokens', 'items', 'visits']) sql.exec(`DELETE FROM ${table} WHERE student = ?`, id);
       sql.exec('DELETE FROM students WHERE id = ?', id);
     });
   }

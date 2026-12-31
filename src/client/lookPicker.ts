@@ -7,7 +7,7 @@ import './look.css';
 const HAIR_NAMES = ['갈색', '검정', '밤색', '금색'];
 const SHIRT_NAMES = ['파랑', '빨강', '초록', '주황', '보라', '청록', '분홍'];
 const KINDS = ['style', 'hair', 'outfit', 'shirt'] as const;
-const PLAIN: Look = { style: 0, hair: 0, outfit: 0, shirt: 0 };
+const PLAIN: Look = { style: 0, hair: 0, outfit: 0, shirt: 0, hat: -1, face: -1, back: -1 };
 /** 얼굴이 보이도록 비스듬히 앞을 본다 */
 const FRONT = Math.PI - 0.35;
 const STEP = Math.PI / 4;

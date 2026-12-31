@@ -1,11 +1,13 @@
 import type { Bridge } from './bridge';
 import { FISH, GIVE_PER_OPENING } from './constants';
+import { isForSale } from './items';
 import type { Mover } from './movement';
 import { inside, LAST_BLOCK, type Block } from './plotGrid';
 
-/** 색 번호. 실제 색은 화면 쪽에서 정한다. */
-/** 머리 모양, 머리색, 옷, 옷 색의 번호 */
-export type Look = { style: number; hair: number; outfit: number; shirt: number };
+/** 머리 모양, 머리색, 옷, 옷 색의 번호와 머리·얼굴·등에 걸친 소품의 번호. 걸치지 않았으면 -1 */
+export type Look = { style: number; hair: number; outfit: number; shirt: number; hat: number; face: number; back: number };
+/** 들어올 때 고를 수 있는 것 */
+export type LookChoice = Partial<Pick<Look, 'style' | 'hair' | 'outfit' | 'shirt'>>;
 export type Person = Mover & { id: number; name: string; look: Look };
 export type Move = [id: number, x: number, z: number, heading: number];
 export type PlotSign = { index: number; name: string };
@@ -25,6 +27,10 @@ export type ClientMessage =
   | { t: 'trade'; n: number; fish: number | null }
   /** 다리에 기본 블록을 보탠다 */
   | { t: 'give'; n: number; blocks: number }
+  /** 물고기를 옷가게의 소품과 바꾼다 */
+  | { t: 'buy'; n: number; item: number }
+  /** 옷장에서 갈아입는다. 보낼 때마다 look을 하나씩 돌려받는다. */
+  | { t: 'wear'; look: Look }
   | { t: 'answer'; id: number; attempt: number; text: string };
 
 /** 학생에게 보이는 문제. 정답과 풀이는 담지 않는다. */
@@ -51,6 +57,8 @@ export type Result = { id: number; attempt: number } & (
 /** 가진 것. fish는 물고기 번호마다의 마릿수, gifts는 이번에 다리에 더 보탤 수 있는 수 */
 export type Stock = { blocks: number; bait: number; colors: number; fish: number[]; gifts: number };
 /** limit: 이번 몫을 다 냄, done: 이미 완성됨 */
+/** fish: 물고기가 모자람, owned: 이미 가짐 */
+export type BuyRefusal = 'place' | 'fish' | 'owned' | 'save';
 export type GiveRefusal = 'place' | 'stock' | 'limit' | 'done' | 'save';
 /** bait: 미끼 없음, place: 낚시터가 아님, early·late: 놓침, save: 저장하지 못함 */
 export type FishingMiss = 'bait' | 'place' | 'early' | 'late' | 'save';
@@ -88,7 +96,14 @@ export type ServerMessage =
   | { t: 'traded'; n: number; colors: number; why?: 'place' | 'none' | 'save' }
   | { t: 'bridge'; bridge: Bridge }
   /** 보탠 블록 수. 0이면 보태지 못했다. */
-  | { t: 'gave'; n: number; blocks: number; why?: GiveRefusal };
+  | { t: 'gave'; n: number; blocks: number; why?: GiveRefusal }
+  | { t: 'bought'; n: number; item: number; why?: BuyRefusal }
+  /** 내가 가진 소품. won은 방금 받은 기념 소품. 다른 아이에게는 보내지 않는다. */
+  | { t: 'items'; owned: number[]; won?: number[] }
+  /** 마을이 열린 뒤 처음 들어와 받은 미끼 */
+  | { t: 'present'; bait: number }
+  /** 누가 갈아입었다 */
+  | { t: 'look'; id: number; look: Look };
 
 export const PHRASES = [
   '안녕!',
@@ -139,6 +154,17 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return Number.isInteger(n) && Number.isInteger(blocks) && (blocks as number) >= 1 && (blocks as number) <= GIVE_PER_OPENING
         ? { t: 'give', n: n as number, blocks: blocks as number }
         : null;
+    }
+    case 'buy': {
+      const { n, item } = m;
+      return Number.isInteger(n) && Number.isInteger(item) && isForSale(item as number)
+        ? { t: 'buy', n: n as number, item: item as number }
+        : null;
+    }
+    case 'wear': {
+      const { style, hair, outfit, shirt, hat, face, back } = (m.look ?? {}) as Look;
+      const look = { style, hair, outfit, shirt, hat, face, back };
+      return Object.values(look).every(Number.isInteger) ? { t: 'wear', look } : null;
     }
     case 'home':
       return { t: 'home' };

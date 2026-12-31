@@ -30,6 +30,7 @@ const restart = async (sql) => {
 await restart(`
   UPDATE students SET x = 51, z = 9 WHERE id = 0;
   UPDATE students SET x = 6, z = -6 WHERE id = 1;
+  UPDATE stock SET bait_opening = 99;
   UPDATE stock SET bait = 3 WHERE student = 0;
   UPDATE stock SET fish = '[2,1,1,0,0,1]' WHERE student = 1;
   UPDATE students SET x = 6, z = -7.2 WHERE id = 2;

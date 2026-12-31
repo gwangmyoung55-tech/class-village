@@ -8,6 +8,8 @@ export const WALK_SPEED = 4.5;
 /** 처음 접속할 때 가지는 재료 */
 export const START_BLOCKS = 20;
 export const START_BAIT = 1;
+/** 마을이 열릴 때마다 처음 들어온 순간 모두에게 주는 미끼. 문제를 어려워해도 낚시와 소품을 즐기게 한다. */
+export const FREE_BAIT = 2;
 /** 문제 하나를 맞히면 받는 재료 */
 export const REWARD_BLOCKS = 20;
 export const REWARD_BAIT = 1;

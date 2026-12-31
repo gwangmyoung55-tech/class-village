@@ -4,7 +4,7 @@ import { Room } from '../src/shared/room';
 import { makeSolid } from '../src/shared/village';
 
 const person = (id: number, x = 0, z = 0): Person => ({
-  id, name: `아이${id}`, look: { style: 0, hair: 0, outfit: 0, shirt: 0 }, x, z, heading: 0,
+  id, name: `아이${id}`, look: { style: 0, hair: 0, outfit: 0, shirt: 0, hat: -1, face: -1, back: -1 }, x, z, heading: 0,
 });
 let room: Room;
 beforeEach(() => {
@@ -61,7 +61,7 @@ test('말은 1초에 한 번', () => {
 });
 
 test('집으로 보낼 때는 거리를 따지지 않고, 다른 아이들에게도 알린다', () => {
-  room.join({ id: 5, name: '나', look: { style: 0, hair: 0, outfit: 0, shirt: 0 }, x: 0, z: 0, heading: 0 }, 0);
+  room.join({ id: 5, name: '나', look: { style: 0, hair: 0, outfit: 0, shirt: 0, hat: -1, face: -1, back: -1 }, x: 0, z: 0, heading: 0 }, 0);
   room.put(5, { x: 40, z: -40, heading: 1 });
   expect(room.get(5)).toMatchObject({ x: 40, z: -40, heading: 1 });
   expect(room.takeMoves()).toContainEqual([5, 40, -40, 1]);

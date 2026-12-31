@@ -11,6 +11,7 @@ await server.stop({ keep: true });
 changeSaved(server.folder, `
   UPDATE students SET x = 49, z = 9, heading = 1.57 WHERE id = 0;
   UPDATE students SET x = 6, z = -3 WHERE id = 1;
+  UPDATE stock SET bait_opening = 99;
   UPDATE stock SET fish = '[2,0,1,0,0,0]' WHERE student = 1`);
 server = await startServer({ port: server.port, folder: server.folder });
 const browser = await launch();

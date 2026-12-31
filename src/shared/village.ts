@@ -1,7 +1,7 @@
-import { MAX_STUDENTS, PLOT_D } from './constants';
+import { MAX_STUDENTS, PLOT_D, PLOT_W } from './constants';
 import { within } from './area';
 import { CROSSING, FAR_BANK } from './bridge';
-import { BOOTH } from './fishing';
+import { BOOTH, SHOP } from './fishing';
 import type { Mover } from './movement';
 import { Block, type PlotGrid } from './plotGrid';
 
@@ -29,6 +29,16 @@ const PLOT_CELLS = Array.from({ length: COLUMNS * COLUMNS }, (_, i) => ({
 export function plotOrigin(i: number): { x: number; z: number } {
   const { cx, cz } = PLOT_CELLS[i];
   return { x: cx * PITCH + FIRST, z: cz * PITCH + FIRST };
+}
+
+/** 어느 집터에 와 있는지. 벽으로 둘러싸인 집도 있으므로 바로 옆까지 친다. */
+export function plotAt({ x, z }: { x: number; z: number }): number | null {
+  const near = 0.75;
+  const at = PLOT_CELLS.findIndex((_, i) => {
+    const o = plotOrigin(i);
+    return x >= o.x - near && x <= o.x + PLOT_W + near && z >= o.z - near && z <= o.z + PLOT_D + near;
+  });
+  return at < 0 ? null : at;
 }
 
 /** 집터를 바라보며 바로 첫 블록을 놓을 수 있는 자리. 팻말을 가리지 않게 왼쪽에 선다. */
@@ -67,7 +77,7 @@ export function makeSolid(plots: PlotGrid[], bridgeOpen: () => boolean = () => f
   return (x, z) => {
     if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;
     if (x >= RIVER.minX) return !bridgeOpen() || !(within({ x, z }, CROSSING) || within({ x, z }, FAR_BANK));
-    if (within({ x, z }, BOOTH)) return true;
+    if (within({ x, z }, BOOTH) || within({ x, z }, SHOP)) return true;
     return blocks(x, 0, z) || blocks(x, 1, z);
   };
 }

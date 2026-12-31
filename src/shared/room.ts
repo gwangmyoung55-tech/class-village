@@ -1,6 +1,6 @@
 import { WALK_SPEED } from './constants';
 import type { Mover } from './movement';
-import type { Move, Person } from './protocol';
+import type { Look, Move, Person } from './protocol';
 import type { Solid } from './village';
 
 const SPEED_LIMIT = WALK_SPEED * 1.3;
@@ -54,6 +54,11 @@ export class Room {
     if (!seat) return;
     seat.person = { ...seat.person, ...to };
     this.moved.add(id);
+  }
+
+  dress(id: number, look: Look): void {
+    const seat = this.seats.get(id);
+    if (seat) seat.person = { ...seat.person, look };
   }
 
   say(id: number, now: number): boolean {
