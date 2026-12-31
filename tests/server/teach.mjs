@@ -232,5 +232,21 @@ await check('6단계에서 만든 반도 열리고, 닫았다 다시 열면 다�
   assert.equal(await give(await c.enter('하람'), 10), 10);
 });
 
+await check('내보낸 아이의 소품과 가 본 집터는 같은 자리에 온 아이에게 남지 않는다', async () => {
+  const c = await newClass(['하람', '도윤']);
+  await server.stop({ keep: true });
+  changeSaved(server.folder, `INSERT INTO items SELECT id, 3 FROM students WHERE id = 0; INSERT INTO visits SELECT id, 1 FROM students WHERE id = 0;
+    UPDATE students SET hat = 3 WHERE id = 0`);
+  server = await startServer({ port: server.port, folder: server.folder, devTools: false });
+  const a = await c.enter('하람');
+  assert.deepEqual((await a.wait('items')).owned, [3]);
+  await c.tell({ do: 'removeStudent', id: 0 });
+  const added = await c.tell({ do: 'addStudents', names: ['서아'] });
+  const s = await connect(url, c.code, (await c.login('서아', added.pins[0].pin)).json.token);
+  assert.deepEqual((await s.wait('items')).owned, []);
+  assert.equal(last(s, 'welcome').people.find((p) => p.id === 0).look.hat, -1);
+  assert.equal((await s.wait('stock')).bait, 3);
+});
+
 await server.stop();
 process.exit();

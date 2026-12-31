@@ -4,6 +4,9 @@ export const HAIRS = [0x4a2f22, 0x222831, 0x7a4a2a, 0xd9a441];
 export const SHIRTS = [0x3f7fe0, 0xe8604c, 0x6bbf59, 0xffb13d, 0xb77be0, 0x2fa59a, 0xf08bb4];
 // 저장된 번호가 가리키므로 순서를 바꾸지 않고 뒤에만 더한다
 export const STYLE_NAMES = ['짧은 머리', '단발', '양갈래', '포니테일', '곱슬', '긴 머리'];
+/** HAIRS, SHIRTS와 차례가 같다 */
+export const HAIR_NAMES = ['갈색', '검정', '밤색', '금색'];
+export const SHIRT_NAMES = ['파랑', '빨강', '초록', '주황', '보라', '청록', '분홍'];
 /** 누구나 입는 옷. 그 뒤 번호는 옷가게의 옷이다. */
 export const OUTFIT_NAMES = ['티셔츠', '후드티', '멜빵바지', '원피스'];
 export const FREE_OUTFITS = OUTFIT_NAMES.length;

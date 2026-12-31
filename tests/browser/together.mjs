@@ -152,7 +152,7 @@ await check('키보드로 고른 모습이 미리보기와 친구 화면에 보�
   await page.getByRole('button', { name: '들어가기' }).click();
   await inGame(page);
   await sees(friend, 1);
-  assert.deepEqual(await lookOf(0), { style: 5, hair: 0, outfit: 0, shirt: 0 });
+  assert.deepEqual(await lookOf(0), { style: 5, hair: 0, outfit: 0, shirt: 0, hat: -1, face: -1, back: -1 });
   assert.deepEqual(problems, []);
   for (const p of [friend, page]) await p.context().close();
 });

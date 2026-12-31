@@ -2,10 +2,19 @@ import * as THREE from 'three';
 import { HAIRS, SHIRTS, startLook } from '../shared/looks';
 import type { Mover } from '../shared/movement';
 import type { Look } from '../shared/protocol';
-import { ARM_SPLAY, EYE_Y, FAR_PIECES, HIP, isPair, PIECES, SHOULDER, SKIN, type Piece } from './characterShapes';
+import { ARM_SPLAY, DRESS, EYE_Y, FAR_PIECES, HIP, isPair, PIECES, SHOULDER, SKIN, type Piece } from './characterShapes';
+import { DINO, HANBOK, RAINCOAT } from './itemShapes';
 
 const PANTS = [0x34405e, 0x6a4b3a, 0x4d5a88];
-const DRESS = 3;
+const YELLOW = 0xffd23f;
+const GREEN = 0x7ccf73;
+const CREAM = 0xfff3d6;
+/** 옷가게 옷의 색. 없으면 고른 옷 색 */
+const ROBE: Record<number, number> = { [RAINCOAT]: YELLOW, [DINO]: GREEN };
+const SLEEVE: Record<number, number> = { ...ROBE, [HANBOK]: CREAM };
+const LEG: Record<number, number> = { [DRESS]: SKIN, [DINO]: GREEN, [HANBOK]: 0xffffff };
+/** 뒷머리가 긴 머리 모양이면 등의 소품을 뒤로 물린다 */
+const BEHIND = [0, 0.1, 0, 0.06, 0.08, 0.18];
 const SWING = 0.6;
 /** 이보다 멀면 면이 적은 몸으로 그린다 */
 const NEAR = 12;
@@ -21,6 +30,8 @@ type Body = {
   walked: number;
   /** 팔다리를 흔드는 크기. 멈출 때 뚝 서지 않게 한다 */
   swing: number;
+  /** 등의 소품을 뒤로 물리는 거리 */
+  behind: number;
   near: Worn[];
   far: Worn[];
 };
@@ -47,7 +58,7 @@ export class Characters {
       this.object.add(mesh);
     }
     this.bodies = Array.from({ length: count }, (_, i) => ({
-      at: { x: 0, z: 0, heading: 0 }, shown: 'none', walked: i, swing: 0, near: [], far: [],
+      at: { x: 0, z: 0, heading: 0 }, shown: 'none', walked: i, swing: 0, behind: 0, near: [], far: [],
     }));
     for (let i = 0; i < count; i++) this.setLook(i, startLook(i));
   }
@@ -59,8 +70,11 @@ export class Characters {
       hair: HAIRS[look.hair],
       shirt: SHIRTS[look.shirt],
       pants,
-      leg: look.outfit === DRESS ? SKIN : pants,
+      leg: LEG[look.outfit] ?? pants,
+      robe: ROBE[look.outfit] ?? SHIRTS[look.shirt],
+      sleeve: SLEEVE[look.outfit] ?? SHIRTS[look.shirt],
     };
+    this.bodies[i].behind = BEHIND[look.style];
     const worn = ALL.flatMap((piece, mesh): Worn[] =>
       piece.wears(look) ? [{ mesh, piece, color: new THREE.Color(colors[piece.tint]) }] : []);
     this.bodies[i].near = worn.filter((w) => w.mesh < PIECES.length);
@@ -131,7 +145,7 @@ export class Characters {
         continue;
       }
       if (piece.joint === 'eyes') local.makeScale(1, shut ? 0.12 : 1, 1).setPosition(0, EYE_Y + breath, 0);
-      else local.makeTranslation(0, piece.joint === 'upper' ? breath : 0, 0);
+      else local.makeTranslation(0, piece.joint === 'lower' ? 0 : breath, piece.joint === 'back' ? body.behind : 0);
       add(target, local.premultiply(base), color);
     }
   }

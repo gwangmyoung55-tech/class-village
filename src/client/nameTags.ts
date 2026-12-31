@@ -30,14 +30,14 @@ export class NameTags {
     const tag = this.tags.get(id);
     if (!tag) return;
     if (tag.name) {
-      tag.name.position.set(m.x, 2, m.z);
+      tag.name.position.set(m.x, 2.2, m.z);
       tag.name.visible = tag.name.position.distanceTo(camera) < NAME_DISTANCE;
     }
     if (tag.phrase && now >= tag.until) {
       this.remove(tag.phrase);
       tag.phrase = undefined;
     }
-    tag.phrase?.position.set(m.x, tag.name ? 2.45 : 2.1, m.z);
+    tag.phrase?.position.set(m.x, tag.name ? 2.65 : 2.3, m.z);
   }
 
   forget(id: number): void {

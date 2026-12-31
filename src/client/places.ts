@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { isOpen, type Bridge } from '../shared/bridge';
-import { BOOTH, FAR_SPOT, FISHING_SPOT } from '../shared/fishing';
+import { BOOTH, FAR_SPOT, FISHING_SPOT, SHOP } from '../shared/fishing';
 import type { Mover } from '../shared/movement';
 import { RIVER } from '../shared/village';
 import { FONT } from './nameTags';
@@ -36,6 +36,15 @@ export function places(): THREE.Group {
   [0xe0483e, 0xffcf3f, 0x3fa65a, 0x3f7fe0, 0x8a5cc7, 0xf58ab3].forEach((color, i) =>
     parts.push([bx + 0.3 + i * 0.6, 1.12, ez - 0.75, 0.42, 0.42, 0.42, color]),
   );
+  // 옷가게: 분홍 줄무늬 지붕과 옷걸이, 진열한 모자
+  const { minX: sx, maxX: tx, minZ: sz, maxZ: tz } = SHOP;
+  parts.push([sx, 0, sz, tx - sx, 1, tz - sz, 0xf3d9c0], [sx - 0.1, 1, sz - 0.1, tx - sx + 0.2, 0.12, tz - sz + 0.2, WOOD]);
+  for (const x of [sx, tx - 0.15]) parts.push([x, 1, sz, 0.15, 1.7, 0.15, WOOD], [x, 1, tz - 0.15, 0.15, 1.7, 0.15, WOOD]);
+  for (let i = 0; i < 8; i++) parts.push([sx - 0.2 + i * 0.55, 2.7, sz - 0.3, 0.55, 0.16, tz - sz + 0.8, i % 2 ? 0xfff6e2 : 0xf08bb4]);
+  parts.push([sx + 0.15, 2, sz + 0.3, tx - sx - 0.3, 0.05, 0.05, WOOD]);
+  [0xffd23f, 0x7ccf73, 0xe8604c, 0x3f7fe0, 0xb77be0].forEach((color, i) => parts.push([sx + 0.45 + i * 0.68, 1.35, sz + 0.22, 0.42, 0.62, 0.2, color]));
+  [0xf0cf7a, 0x3f7fe0, 0xffd034, 0xa9794a].forEach((color, i) =>
+    parts.push([sx + 0.4 + i * 0.9, 1.12, tz - 0.7, 0.5, 0.05, 0.5, color], [sx + 0.52 + i * 0.9, 1.17, tz - 0.58, 0.26, 0.16, 0.26, color]));
   // 길 안내와 낚시터 팻말 기둥
   parts.push([GUIDE.x - 0.07, 0, GUIDE.z - 0.12, 0.14, 1.5, 0.1, WOOD], [SPOT.x - 0.07, 0, SPOT.z - 0.05, 0.14, 1.24, 0.04, WOOD]);
   parts.push([FAR.x - 0.07, 0, FAR.z - 0.02, 0.14, 1.24, 0.04, WOOD], [BUILD.x + 0.02, 0, BUILD.z - 0.07, 0.04, 1.24, 0.14, WOOD]);
@@ -43,6 +52,7 @@ export function places(): THREE.Group {
 
   group.add(
     board('색 블록 교환대', 3.2, (bx + ex) / 2, 2.35, ez + 0.02, true),
+    board('옷가게', 2.2, (sx + tx) / 2, 2.35, tz + 0.02, true),
     board('낚시터 →', 2.4, GUIDE.x, 1.5, GUIDE.z),
     board('낚시터', 1.8, SPOT.x, 1.5, SPOT.z, true),
     board('강 건너 낚시터', 2.6, FAR.x, 1.5, FAR.z, true),

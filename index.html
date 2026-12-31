@@ -46,13 +46,13 @@
             <fieldset><legend>옷</legend><div id="outfit-choices" class="shapes"></div></fieldset>
             <fieldset><legend>옷 색</legend><div id="shirt-choices" class="colors"></div></fieldset>
           </div>
-          <div id="look-preview">
+          <div id="pin-look"><div id="look-preview">
             <canvas id="look-canvas" role="img" aria-label="고른 모습 미리보기"></canvas>
             <div class="turns">
               <button type="button" id="turn-left" aria-label="왼쪽으로 돌리기">◀</button>
               <button type="button" id="turn-right" aria-label="오른쪽으로 돌리기">▶</button>
             </div>
-          </div>
+          </div></div>
         </div>
         <div class="buttons">
           <button class="main">들어가기</button>
@@ -87,6 +87,7 @@
         <div class="group">
           <button type="button" id="help-open" aria-label="조작법">?</button>
           <button type="button" id="home"><kbd>H</kbd> 우리 집</button>
+          <button type="button" id="closet-open"><kbd>V</kbd> 옷장</button>
           <button type="button" id="quiz-open" class="main"><kbd>P</kbd> 문제 풀기</button>
           <button type="button" id="quit">나가기</button>
         </div>
@@ -115,6 +116,38 @@
         <div class="buttons">
           <button type="button" id="trade-all" class="main"></button>
           <button type="button" id="trade-close"><kbd>Esc</kbd> 마을로</button>
+        </div>
+      </section>
+      <section id="shop" class="panel dressing" role="dialog" aria-modal="true" aria-labelledby="shop-title" tabindex="-1" hidden>
+        <h1 id="shop-title">옷가게</h1>
+        <div class="looks">
+          <div>
+            <p id="shop-fish"></p>
+            <div id="shop-tabs" class="chips tabs" role="group" aria-label="종류"></div>
+            <div id="shop-items" class="chips" role="group" aria-label="소품"></div>
+            <p id="shop-price" role="status"></p>
+          </div>
+          <div id="shop-look"></div>
+        </div>
+        <p id="shop-status" role="status"></p>
+        <div class="buttons">
+          <button type="button" id="shop-buy" class="main" hidden>바꾸기</button>
+          <button type="button" id="shop-close"><kbd>Esc</kbd> 마을로</button>
+        </div>
+      </section>
+      <section id="closet" class="panel dressing" role="dialog" aria-modal="true" aria-labelledby="closet-title" tabindex="-1" hidden>
+        <h1 id="closet-title">옷장</h1>
+        <div class="looks">
+          <div>
+            <div id="closet-tabs" class="chips tabs" role="group" aria-label="종류"></div>
+            <div id="closet-items" class="chips" role="group" aria-label="고르기"></div>
+            <div id="closet-colors" class="chips" role="group" aria-label="색"></div>
+          </div>
+          <div id="closet-look"></div>
+        </div>
+        <p id="closet-status" role="status"></p>
+        <div class="buttons">
+          <button type="button" id="closet-close"><kbd>Esc</kbd> 마을로</button>
         </div>
       </section>
       <section id="give" class="panel" role="dialog" aria-modal="true" aria-labelledby="give-title" tabindex="-1" hidden>
@@ -148,6 +181,7 @@
             <tr><th scope="row">방향키</th><td>누른 쪽으로 걷기</td></tr>
             <tr><th scope="row">Space, X</th><td>놓기, 부수기. 누른 채 가리키는 곳을 옮기면 이어져요</td></tr>
             <tr><th scope="row">Q, E, C</th><td>블록 고르기, 색 블록으로 바꾸기</td></tr>
+            <tr><th scope="row">V</th><td>옷장 열기. 머리 모양과 옷, 소품 갈아입기</td></tr>
             <tr><th scope="row">Z</th><td>화면을 등 뒤로 옮기기</td></tr>
           </tbody>
         </table>

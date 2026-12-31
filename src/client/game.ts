@@ -1,6 +1,8 @@
 import { within } from '../shared/area';
 import { isOpen, type Bridge } from '../shared/bridge';
-import { BOOTH } from '../shared/fishing';
+import type { Area, At } from '../shared/area';
+import { BOOTH, SHOP } from '../shared/fishing';
+import { ITEMS } from '../shared/items';
 import type { Mover } from '../shared/movement';
 import { PlotGrid } from '../shared/plotGrid';
 import { PHRASES, type ByeReason, type ClientMessage, type ServerMessage } from '../shared/protocol';
@@ -8,23 +10,27 @@ import { RIVER } from '../shared/village';
 import { Angler } from './angler';
 import { BridgePanel } from './bridgePanel';
 import { Builder } from './builder';
+import { ClosetPanel } from './closetPanel';
 import { ClosingClock } from './closing';
 import { Connection } from './connection';
 import './game.css';
 import { listenGestures } from './gestures';
 import { Keyboard } from './keyboard';
 import { Login, type Session } from './login';
+import { LookPreview } from './lookPreview';
 import { makeNotice } from './notice';
 import { Panel } from './panel';
 import './panels.css';
 import { phraseBar } from './phraseBar';
 import { QuizPanel } from './quizPanel';
 import { RemotePeople } from './remotePeople';
+import { ShopPanel } from './shopPanel';
 import './places.css';
 import './style.css';
 import { TradePanel } from './tradePanel';
 import { createVillage, type Village } from './villageScene';
 import type { Stick } from './walker';
+import { Wardrobe } from './wardrobe';
 
 declare global {
   interface Window {
@@ -50,6 +56,10 @@ function show(next: Screen): void {
   for (const id of SCREENS) el(id).hidden = id !== next;
 }
 
+/** 가게 건물을 눌렀는지. 가장자리도 넉넉히 친다. */
+const isOn = (at: At, { minX, maxX, minZ, maxZ }: Area) =>
+  within(at, { minX: minX - 0.6, maxX: maxX + 0.6, minZ: minZ - 0.6, maxZ: maxZ + 0.6 });
+
 function start(): void {
   const canvas = document.querySelector('canvas')!;
   let village: Village;
@@ -71,7 +81,7 @@ function start(): void {
   let troubleTimer: ReturnType<typeof setTimeout> | undefined;
 
   const help = new Panel('help');
-  const isPanelOpen = () => help.isOpen || quiz.isOpen || trade.isOpen || giving.isOpen;
+  const isPanelOpen = () => quiz.isOpen || panels.some((p) => p.isOpen);
   const quiz = new QuizPanel((m) => connection?.send(m), () => screen === 'playing' && online && !isPanelOpen());
   const isPlaying = () => screen === 'playing' && online && !isPanelOpen();
   const notify = makeNotice(el('notice'));
@@ -82,6 +92,18 @@ function start(): void {
   };
   const trade = new TradePanel(village, act);
   const giving = new BridgePanel(village, act);
+  const preview = new LookPreview(el('look-preview'));
+  const wardrobe = new Wardrobe((m) => connection?.send(m), (look) => {
+    village.wear(look);
+    shop.show();
+    closet.show();
+  });
+  const shop = new ShopPanel(village, act, wardrobe, preview);
+  const closet = new ClosetPanel(wardrobe, preview, isPlaying);
+  const panels: Panel[] = [help, trade, giving, shop, closet];
+  /** 차례로 알릴 선물. 다른 알림이나 창에 가리지 않게 기다린다. */
+  let gifts: string[] = [];
+  let me = -1;
   let bridge: Bridge | undefined;
   const clock = new ClosingClock();
   let cheerSoon = false;
@@ -94,6 +116,7 @@ function start(): void {
     if (builder.goingHome) return true;
     if (angler.prompt) angler.press();
     else if (trade.prompt) trade.open();
+    else if (shop.prompt) shop.open();
     else if (giving.prompt) giving.open();
     else return false;
     return true;
@@ -104,7 +127,7 @@ function start(): void {
   };
 
   function showActivity(): void {
-    const text = isPlaying() ? (angler.prompt ?? trade.prompt ?? giving.prompt) : null;
+    const text = isPlaying() ? (angler.prompt ?? trade.prompt ?? shop.prompt ?? giving.prompt) : null;
     el('activity').hidden = !text;
     el('activity').classList.toggle('waiting', angler.isWaiting);
     el('activity').classList.toggle('now', angler.isBiting);
@@ -123,11 +146,10 @@ function start(): void {
     if (builder.tap(second) || second) return;
     const at = village.pointedGround();
     if (!at) return;
-    const { minX, maxX, minZ, maxZ } = BOOTH;
-    const booth = within(at, { minX: minX - 0.6, maxX: maxX + 0.6, minZ: minZ - 0.6, maxZ: maxZ + 0.6 });
+    const booth = isOn(at, BOOTH) ? trade : isOn(at, SHOP) ? shop : null;
     // 강가에 서서 물이나 그 너머를 눌렀는지
     const river = village.player.x < RIVER.minX ? at.x >= RIVER.minX : at.x <= RIVER.maxX;
-    if (booth ? trade.prompt : river && (angler.prompt ?? giving.prompt)) actHere();
+    if (booth ? booth.prompt : river && (angler.prompt ?? giving.prompt)) actHere();
     else village.goTo(at);
   }
   listenGestures(canvas, () => screen === 'playing', isPlaying, {
@@ -171,7 +193,7 @@ function start(): void {
   const login = new Login(show, (session) => {
     sessionStorage.setItem(SAVED, JSON.stringify(session));
     play(session);
-  });
+  }, preview);
 
   function play({ code, token }: Session): void {
     show('connecting');
@@ -198,9 +220,8 @@ function start(): void {
     online = false;
     quiz.reset();
     angler.reset();
-    trade.close();
-    giving.close();
-    help.close();
+    for (const p of panels) p.close();
+    gifts = [];
     bridge = undefined;
     hideCheer();
     clock.clear();
@@ -221,18 +242,21 @@ function start(): void {
     const now = performance.now();
     switch (m.t) {
       case 'welcome': {
-        const me = m.people.find((p) => p.id === m.you)!;
-        village.setMe(me.id, me.look);
+        const mine = m.people.find((p) => p.id === m.you)!;
+        me = m.you;
+        village.setMe(m.you, mine.look);
+        wardrobe.start(mine.look);
         village.setSigns(m.plots);
         angler.reset();
         trade.resume();
         giving.resume();
+        shop.resume();
         setBridge(m.bridge);
         clock.set(m.closesIn, now);
-        builder.welcome(me.id, m.houses);
-        village.restart(me);
+        builder.welcome(m.you, m.houses);
+        village.restart(mine);
         sent = village.player;
-        remote.reset(m.people.filter((p) => p !== me), now);
+        remote.reset(m.people.filter((p) => p !== mine), now);
         if (!lost) show('playing');
         quiz.resume();
         break;
@@ -256,6 +280,7 @@ function start(): void {
       case 'stock':
         angler.setBait(m.bait);
         trade.setFish(m.fish);
+        shop.setFish(m.fish);
         giving.setStock(m.blocks, m.gifts);
         return builder.receive(m);
       case 'bite':
@@ -263,6 +288,19 @@ function start(): void {
         return angler.receive(m);
       case 'traded':
         return trade.receive(m);
+      case 'bought':
+        return shop.receive(m);
+      case 'items':
+        wardrobe.setOwned(m.owned);
+        for (const i of m.won ?? []) gifts.push(`기념 소품을 받았어요: ${ITEMS[i].name}! V 키로 옷장을 열어 보세요`);
+        break;
+      case 'present':
+        gifts.push(`오늘의 선물로 미끼 ${m.bait}개를 받았어요!`);
+        break;
+      case 'look':
+        if (m.id === me) wardrobe.receive(m.look);
+        else remote.dress(m.id, m.look);
+        break;
       case 'time':
         return clock.set(m.closesIn, now);
       case 'signs':
@@ -289,9 +327,8 @@ function start(): void {
     online = false;
     quiz.reset();
     angler.reset();
-    trade.close();
-    giving.close();
-    help.close();
+    for (const p of panels) p.close();
+    gifts = [];
     bridge = undefined;
     hideCheer();
     clock.clear();
@@ -334,6 +371,7 @@ function start(): void {
     canvas.style.cursor = playing && builder.isPointing ? 'crosshair' : '';
     showActivity();
     if (cheerSoon && playing) cheer();
+    if (gifts.length && playing && el('notice').hidden && el('cheer').hidden) notify(gifts.shift()!);
     const { chip, warning } = clock.read(now);
     el('closing').hidden = !chip;
     if (chip && el('closing').textContent !== chip) el('closing').textContent = chip;

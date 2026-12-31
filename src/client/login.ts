@@ -1,5 +1,6 @@
 import { moveBetweenButtons } from './arrowButtons';
 import { LookPicker } from './lookPicker';
+import type { LookPreview } from './lookPreview';
 
 export type Session = { code: string; token: string };
 type ClassInfo = { name: string; open: boolean; students: string[] };
@@ -15,12 +16,14 @@ export class Login {
   private code = '';
   private name = '';
   private info?: ClassInfo;
-  private readonly looks = new LookPicker(el<HTMLFormElement>('pin-form'));
+  private readonly looks: LookPicker;
 
   constructor(
     private readonly show: (screen: 'code' | 'names' | 'pin' | 'closed') => void,
     private readonly onEnter: (session: Session) => void,
+    preview: LookPreview,
   ) {
+    this.looks = new LookPicker(el<HTMLFormElement>('pin-form'), preview);
     submit('code-form', () => this.findClass());
     submit('pin-form', () => this.enter());
     el('names-back').onclick = () => this.start();

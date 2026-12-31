@@ -3,8 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAX_STUDENTS, PLOT_D, PLOT_H, PLOT_W, WALK_SPEED } from '../shared/constants';
 import { within } from '../shared/area';
 import { FAR_BANK, isOpen, type Bridge } from '../shared/bridge';
-import { BOOTH } from '../shared/fishing';
+import { BOOTH, SHOP } from '../shared/fishing';
 import { stepMover, type Mover, type Step } from '../shared/movement';
+import { fullyDressed } from '../shared/items';
 import { isNearPlot } from '../shared/build';
 import { pick, pickOnPlane, type Hit, type Ray } from '../shared/pick';
 import { Block, type PlotGrid } from '../shared/plotGrid';
@@ -91,8 +92,10 @@ export type Village = {
   setBridge(bridge: Bridge): void;
   /** 내 둘레에 색종이를 뿌린다 */
   celebrate(): void;
+  /** 내가 갈아입었다 */
+  wear(look: Look): void;
   /** 자동 시험용: 지금 보이는 다른 아이들과 떠 있는 말 */
-  seen(): { people: DrawnPerson[]; phraseOf(id: number): string | undefined };
+  seen(): { look?: Look; people: DrawnPerson[]; phraseOf(id: number): string | undefined };
 };
 
 const GRASS = 0x8ccf6b;
@@ -132,7 +135,7 @@ export function createVillage(
   const solid = makeSolid(plots, () => bridgeOpen);
   const houseAt = makeBlockAt(plots);
   /** 카메라가 들어가면 안 되는 곳 */
-  const blockAt: BlockAt = (x, y, z) => houseAt(x, y, z) || (y < BOOTH_TOP && within({ x, z }, BOOTH));
+  const blockAt: BlockAt = (x, y, z) => houseAt(x, y, z) || (y < BOOTH_TOP && (within({ x, z }, BOOTH) || within({ x, z }, SHOP)));
 
   const tackle = new Tackle();
   const bridge = new BridgeModel();
@@ -178,6 +181,8 @@ export function createVillage(
   plots.forEach((_, i) => rebuild(i));
 
   const people = new Characters(MAX_STUDENTS);
+  // 속도 시험에서는 모두 소품을 걸친 가장 무거운 모습으로 그린다
+  if (crowd) for (let i = 0; i < MAX_STUDENTS; i++) people.setLook(i, fullyDressed(i));
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const tags = new NameTags();
   let signs = plotSigns([]);
@@ -196,6 +201,7 @@ export function createVillage(
   const walker = new Walker();
   let time = 0;
   let me = 0;
+  let myLook: Look | undefined;
   let others: DrawnPerson[] = [];
   let scale = 1;
   let target: Target | null = null;
@@ -363,9 +369,13 @@ export function createVillage(
       return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
     },
 
+    wear(look) {
+      myLook = look;
+      people.setLook(me, look);
+    },
     setMe(id, look) {
       me = id;
-      people.setLook(id, look);
+      this.wear(look);
       tags.forget(id);
     },
 
@@ -450,7 +460,7 @@ export function createVillage(
     },
 
     seen() {
-      return { people: others, phraseOf: (id) => tags.phraseOf(id) };
+      return { look: myLook, people: others, phraseOf: (id) => tags.phraseOf(id) };
     },
   };
   village.resize();

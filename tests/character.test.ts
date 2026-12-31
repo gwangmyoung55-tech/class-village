@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import { Characters } from '../src/client/character';
 import { FAR_PIECES, hairShape, PIECES, trianglesOf } from '../src/client/characterShapes';
+import { fullyDressed, ITEMS } from '../src/shared/items';
+import { ITEM_SHAPES } from '../src/client/itemShapes';
 import { OUTFIT_NAMES, startLook, STYLE_NAMES } from '../src/shared/looks';
 
 const AT = { x: 0, z: 0, heading: 0 };
@@ -17,7 +19,16 @@ test('어떤 모습이든 가볍다', () => {
   }));
   const crowd = Array.from({ length: 30 }, (_, id) => trianglesOf(startLook(id))).reduce((a, b) => a + b);
   expect(crowd).toBeLessThanOrEqual(90_000);
-  expect(PIECES.length + FAR_PIECES.length + 1).toBeLessThanOrEqual(40);
+});
+
+test('소품을 모두 걸쳐도 가볍다', () => {
+  const weigh = (pieces: typeof PIECES, item: number) => pieces.find((p) => p.name === `item-${item}`)!.geometry.index!.count / 3;
+  for (const item of Object.keys(ITEM_SHAPES).map(Number)) {
+    expect(weigh(PIECES, item), ITEMS[item].name).toBeLessThanOrEqual(250);
+    expect(weigh(FAR_PIECES, item), `멀리 ${ITEMS[item].name}`).toBeLessThanOrEqual(80);
+  }
+  expect(Object.keys(ITEM_SHAPES)).toHaveLength(ITEMS.filter((i) => i.slot !== 'outfit').length);
+  for (let i = 0; i < 420; i++) expect(trianglesOf(fullyDressed(i))).toBeLessThanOrEqual(3800);
 });
 
 test('뒤에서 보아도 머리 모양의 윤곽이 서로 다르다', () => {

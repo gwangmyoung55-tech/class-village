@@ -1,5 +1,5 @@
 import { FISH } from './constants';
-import { FREE_OUTFITS, isBasicLook } from './looks';
+import { FREE_OUTFITS, isBasicLook, startLook } from './looks';
 import type { Look } from './protocol';
 
 export type Slot = 'hat' | 'face' | 'back';
@@ -38,6 +38,16 @@ export const dressed = (look: Look, item: number): Look => {
   return { ...look, [slot]: slot === 'outfit' ? outfitOf(item) : item };
 };
 
+/** 속도 시험용: 사람마다 다른 소품을 모두 걸친 모습 */
+export function fullyDressed(i: number): Look {
+  let look = startLook(i);
+  for (const slot of ['outfit', ...SLOTS] as const) {
+    const choices = ITEMS.flatMap((item, k) => (item.slot === slot ? [k] : []));
+    look = dressed(look, choices[i % choices.length]);
+  }
+  return look;
+}
+
 const RARITY = ['흔함', '드묾', '아주 드묾'];
 /** 흔한 것부터 */
 const CHEAPEST = FISH.map((_, i) => i).sort(
@@ -51,11 +61,18 @@ export function payment(fish: number[], item: number): number[] | null {
   let left = cost;
   const paid = FISH.map(() => 0);
   for (const kind of CHEAPEST) {
-    if (rare && FISH[kind].rarity === '흔함') continue;
+    if (rare && !isRare(kind)) continue;
     paid[kind] = Math.min(left, fish[kind] ?? 0);
     left -= paid[kind];
   }
   return left ? null : paid;
+}
+
+export const isRare = (fish: number) => FISH[fish].rarity !== '흔함';
+/** 값에 모자란 마릿수 */
+export function missing(fish: number[], item: number): number {
+  const { cost = 0, rare } = ITEMS[item];
+  return Math.max(0, cost - fish.reduce((sum, n, i) => sum + (rare && !isRare(i) ? 0 : n), 0));
 }
 
 /** 무료이거나 가진 것만 걸쳤는지 */

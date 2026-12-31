@@ -1,5 +1,5 @@
 import type { Mover } from '../shared/movement';
-import type { Move, Person } from '../shared/protocol';
+import type { Look, Move, Person } from '../shared/protocol';
 
 /** 이만큼 늦게 그려서, 띄엄띄엄 오는 위치 사이를 부드럽게 잇는다 */
 const DELAY_MS = 150;
@@ -22,6 +22,11 @@ export class RemotePeople {
   join(person: Person, now: number): void {
     const { x, z, heading } = person;
     this.tracks.set(person.id, { person, samples: [{ t: now - DELAY_MS, x, z, heading }], drawn: { x, z, heading } });
+  }
+
+  dress(id: number, look: Look): void {
+    const track = this.tracks.get(id);
+    if (track) track.person = { ...track.person, look };
   }
 
   leave(id: number): void {
