@@ -29,12 +29,14 @@ export type NewClass = {
 };
 export type ClassInfo = { name: string; open: boolean; students: string[] };
 /** device는 기기가 스스로 정한 난수. 전에 들어왔던 기기인지 알아보는 데만 쓴다. */
-export type EnterRequest = { name: string; pin: string; look?: Look; device?: string };
+export type EnterRequest = { name: string; pin: string; look?: Partial<Look>; device?: string };
 export type EnterResult = { token: string } | { error: 'none' | 'closed' | 'wrong' | 'locked' };
 
 type StudentRow = LockedRow & {
   name: string;
+  style: number;
   hair: number;
+  outfit: number;
   shirt: number;
   x: number;
   z: number;
@@ -97,6 +99,7 @@ export class ClassObject extends DurableObject {
     this.houses.prepare();
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('info') WHERE name = 'opened_at'").toArray().length)
       this.sql.exec('ALTER TABLE info ADD COLUMN opened_at INTEGER NOT NULL DEFAULT 0');
+    this.roster.prepare();
   }
 
   /** 같은 코드의 반이 이미 있으면 false */
@@ -146,7 +149,12 @@ export class ClassObject extends DurableObject {
     if (!now || !samePin(new Uint8Array(now.pin), new Uint8Array(student.pin))) return { error: 'wrong' };
     if (!this.isOpen()) return { error: 'closed' };
 
-    if (look) this.sql.exec('UPDATE students SET hair = ?, shirt = ? WHERE id = ?', look.hair, look.shirt, student.id);
+    if (look)
+      this.sql.exec(
+        `UPDATE students SET style = COALESCE(?, style), hair = COALESCE(?, hair),
+          outfit = COALESCE(?, outfit), shirt = COALESCE(?, shirt) WHERE id = ?`,
+        look.style ?? null, look.hair ?? null, look.outfit ?? null, look.shirt ?? null, student.id,
+      );
     if (deviceHash) this.gate.remember(student.id, deviceHash);
     this.sql.exec('DELETE FROM tokens WHERE student = ?', student.id);
     this.sql.exec('INSERT INTO tokens VALUES (?, ?)', hash, student.id);
@@ -409,7 +417,7 @@ export class ClassObject extends DurableObject {
       .one();
     // 떠나 있는 동안 그 자리에 벽이 생겼으면 집터 앞에서 시작한다
     const at = blocked(saved.x, saved.z, this.solid) ? plotFront(s.id) : saved;
-    const person: Person = { id: s.id, name: s.name, look: { hair: s.hair, shirt: s.shirt }, ...at };
+    const person: Person = { id: s.id, name: s.name, look: { style: s.style, hair: s.hair, outfit: s.outfit, shirt: s.shirt }, ...at };
     this.sweep();
     this.broadcast({ t: 'joined', person });
     this.room.join(person, Date.now());

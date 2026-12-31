@@ -1,104 +1,139 @@
 import * as THREE from 'three';
-import { HAIRS, SHIRTS } from '../shared/looks';
+import { HAIRS, SHIRTS, startLook } from '../shared/looks';
 import type { Mover } from '../shared/movement';
 import type { Look } from '../shared/protocol';
+import { ARM_SPLAY, EYE_Y, FAR_PIECES, HIP, isPair, PIECES, SHOULDER, SKIN, type Piece } from './characterShapes';
 
 const PANTS = [0x34405e, 0x6a4b3a, 0x4d5a88];
-const SKIN = 0xf3c6a0;
-const EYE = 0x33262a;
+const DRESS = 3;
+const SWING = 0.6;
+/** 이보다 멀면 면이 적은 몸으로 그린다 */
+const NEAR = 12;
+const ALL = [...PIECES, ...FAR_PIECES];
+const BLINK = 0.12;
 
-// 몸의 각 부분: 크기, 중심 위치, 색. swing이 있으면 위쪽을 축으로 앞뒤로 흔들린다.
-type Part = {
-  size: [number, number, number];
-  at: [number, number, number];
-  color: (person: number, look: Look) => number;
-  swing?: number;
+/** mesh는 ALL에서 몇 번째 조각인지 */
+type Worn = { mesh: number; piece: Piece; color: THREE.Color };
+type Body = {
+  at: Mover;
+  /** 그림자만 남기고 몸을 숨길 수 있다 */
+  shown: 'all' | 'shadow' | 'none';
+  walked: number;
+  /** 팔다리를 흔드는 크기. 멈출 때 뚝 서지 않게 한다 */
+  swing: number;
+  near: Worn[];
+  far: Worn[];
 };
-const shirt = (_: number, look: Look) => SHIRTS[look.shirt];
-const hair = (_: number, look: Look) => HAIRS[look.hair];
-const pants = (i: number) => PANTS[i % PANTS.length];
-const PARTS: Part[] = [
-  { size: [0.22, 0.5, 0.24], at: [-0.13, 0.25, 0], color: pants, swing: 1 },
-  { size: [0.22, 0.5, 0.24], at: [0.13, 0.25, 0], color: pants, swing: -1 },
-  { size: [0.52, 0.55, 0.3], at: [0, 0.77, 0], color: shirt },
-  { size: [0.15, 0.5, 0.2], at: [-0.34, 0.78, 0], color: shirt, swing: -1 },
-  { size: [0.15, 0.5, 0.2], at: [0.34, 0.78, 0], color: shirt, swing: 1 },
-  { size: [0.54, 0.5, 0.48], at: [0, 1.3, 0], color: () => SKIN },
-  { size: [0.6, 0.16, 0.54], at: [0, 1.58, 0], color: hair },
-  { size: [0.6, 0.36, 0.14], at: [0, 1.42, 0.22], color: hair },
-  { size: [0.08, 0.11, 0.02], at: [-0.12, 1.3, -0.245], color: () => EYE },
-  { size: [0.08, 0.11, 0.02], at: [0.12, 1.3, -0.245], color: () => EYE },
-];
 
-/** 모든 캐릭터를 한꺼번에 그린다. */
+/** 모든 캐릭터를 한꺼번에 그린다. 조각 하나를 모든 사람 몫만큼 한 번에 그린다. */
 export class Characters {
   readonly object = new THREE.Group();
-  private readonly bodies: THREE.InstancedMesh;
+  private readonly meshes: THREE.InstancedMesh[];
   private readonly shadows: THREE.InstancedMesh;
-  private readonly walked: number[];
-  /** 팔다리를 흔드는 크기. 멈출 때 뚝 서지 않게 한다 */
-  private readonly swing: number[];
+  private readonly bodies: Body[];
+  private time = 0;
 
   constructor(private readonly count: number) {
-    this.walked = Array.from({ length: count }, (_, i) => i);
-    this.swing = Array.from({ length: count }, () => 0);
-    this.bodies = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshLambertMaterial(),
-      count * PARTS.length,
-    );
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.meshes = ALL.map((p) => new THREE.InstancedMesh(p.geometry, material, count * (isPair(p) ? 2 : 1)));
     this.shadows = new THREE.InstancedMesh(
-      new THREE.CircleGeometry(0.45, 16).rotateX(-Math.PI / 2),
+      new THREE.CircleGeometry(0.42, 16).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x1d3a1a, transparent: true, opacity: 0.25, depthWrite: false }),
       count,
     );
-    for (const mesh of [this.bodies, this.shadows]) {
+    for (const mesh of [...this.meshes, this.shadows]) {
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.object.add(mesh);
     }
-    for (let i = 0; i < count; i++) this.setLook(i, { hair: i % HAIRS.length, shirt: i % SHIRTS.length });
+    this.bodies = Array.from({ length: count }, (_, i) => ({
+      at: { x: 0, z: 0, heading: 0 }, shown: 'none', walked: i, swing: 0, near: [], far: [],
+    }));
+    for (let i = 0; i < count; i++) this.setLook(i, startLook(i));
   }
 
   setLook(i: number, look: Look): void {
-    PARTS.forEach((part, k) => this.bodies.setColorAt(i * PARTS.length + k, paint.setHex(part.color(i, look))));
-    this.bodies.instanceColor!.needsUpdate = true;
+    const pants = PANTS[i % PANTS.length];
+    const colors = {
+      own: 0xffffff,
+      hair: HAIRS[look.hair],
+      shirt: SHIRTS[look.shirt],
+      pants,
+      leg: look.outfit === DRESS ? SKIN : pants,
+    };
+    const worn = ALL.flatMap((piece, mesh): Worn[] =>
+      piece.wears(look) ? [{ mesh, piece, color: new THREE.Color(colors[piece.tint]) }] : []);
+    this.bodies[i].near = worn.filter((w) => w.mesh < PIECES.length);
+    this.bodies[i].far = worn.filter((w) => w.mesh >= PIECES.length);
   }
 
   /** 마을에 없는 사람 */
   hide(i: number): void {
-    this.hideBody(i);
-    this.shadows.setMatrixAt(i, local);
+    this.bodies[i].shown = 'none';
   }
 
   /** 그림자만 남기고 몸을 숨긴다 */
   hideBody(i: number): void {
-    local.makeScale(0, 0, 0);
-    PARTS.forEach((_, k) => this.bodies.setMatrixAt(i * PARTS.length + k, local));
+    this.bodies[i].shown = 'shadow';
   }
 
   /** moved는 이번 프레임에 걸은 거리 */
-  place(i: number, m: Mover, moved: number): void {
-    this.walked[i] += moved;
-    this.swing[i] += ((moved === 0 ? 0 : 0.6) - this.swing[i]) * 0.3;
-    const angle = Math.sin(this.walked[i] * 4) * this.swing[i];
-    base.makeRotationY(-m.heading).setPosition(m.x, 0, m.z);
-    this.shadows.setMatrixAt(i, local.makeTranslation(m.x, 0.02, m.z));
-    PARTS.forEach((part, k) => {
-      const [w, h, d] = part.size;
-      const [x, y, z] = part.at;
-      local.makeRotationX(part.swing ? angle * part.swing : 0);
-      // 흔들리는 부분은 위쪽 끝을 축으로 돈다
-      const pivot = part.swing ? h / 2 : 0;
-      local.setPosition(x, y + pivot, z);
-      local.multiply(shape.makeScale(w, h, d).setPosition(0, -pivot, 0));
-      this.bodies.setMatrixAt(i * PARTS.length + k, local.premultiply(base));
-    });
+  place(i: number, at: Mover, moved: number): void {
+    const body = this.bodies[i];
+    body.at = { x: at.x, z: at.z, heading: at.heading };
+    body.shown = 'all';
+    body.walked += moved;
+    body.swing += ((moved === 0 ? 0 : SWING) - body.swing) * 0.3;
   }
 
-  commit(): void {
-    this.bodies.instanceMatrix.needsUpdate = true;
-    this.shadows.instanceMatrix.needsUpdate = true;
+  /** 화면에 보이는 사람만 그릴 준비를 한다. calm이면 튀거나 숨 쉬거나 깜빡이지 않는다. */
+  commit(dt: number, calm: boolean, camera?: THREE.Camera): void {
+    this.time += dt;
+    for (const mesh of [...this.meshes, this.shadows]) mesh.count = 0;
+    if (camera) {
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
+    this.bodies.forEach((body, i) => {
+      const { x, z } = body.at;
+      if (body.shown === 'none') return;
+      if (camera && !frustum.intersectsSphere(around.set(center.set(x, 0.95, z), 1.2))) return;
+      add(this.shadows, local.makeTranslation(x, 0.02, z));
+      if (body.shown === 'all') this.draw(body, i, calm, !camera || camera.position.distanceTo(center) < NEAR ? body.near : body.far);
+    });
+    for (const mesh of [...this.meshes, this.shadows]) {
+      mesh.visible = mesh.count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private draw(body: Body, i: number, calm: boolean, pieces: Worn[]): void {
+    const { at, walked, swing } = body;
+    const angle = Math.sin(walked * 4) * swing;
+    const walking = swing / SWING;
+    const hop = calm ? 0 : Math.abs(Math.cos(walked * 4)) * 0.06 * walking;
+    const breath = calm ? 0 : Math.sin(this.time * 2.2 + i) * 0.01 * (1 - walking);
+    // 사람마다 다른 때에 3~5초마다 깜빡인다
+    const shut = !calm && (this.time + i * 1.7) % (3 + (i % 5) * 0.5) < BLINK;
+    base.makeRotationY(-at.heading).setPosition(at.x, hop, at.z);
+    for (const { mesh, piece, color } of pieces) {
+      const target = this.meshes[mesh];
+      if (isPair(piece)) {
+        const [x, y, z] = piece.joint === 'leg' ? HIP : SHOULDER;
+        for (const side of [-1, 1]) {
+          // 같은 쪽 팔과 다리는 서로 반대로 흔들린다
+          local.makeRotationX(angle * (piece.joint === 'leg' ? -side : side));
+          if (piece.joint === 'arm') local.multiply(turn.makeRotationZ(side * ARM_SPLAY));
+          local.setPosition(side * x, y + (piece.joint === 'arm' ? breath : 0), z);
+          add(target, local.premultiply(base), color);
+        }
+        continue;
+      }
+      if (piece.joint === 'eyes') local.makeScale(1, shut ? 0.12 : 1, 1).setPosition(0, EYE_Y + breath, 0);
+      else local.makeTranslation(0, piece.joint === 'upper' ? breath : 0, 0);
+      add(target, local.premultiply(base), color);
+    }
   }
 
   get size(): number {
@@ -106,19 +141,16 @@ export class Characters {
   }
 }
 
-const paint = new THREE.Color();
+function add(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4, color?: THREE.Color): void {
+  mesh.setMatrixAt(mesh.count, matrix);
+  if (color) mesh.setColorAt(mesh.count, color);
+  mesh.count++;
+}
+
 const base = new THREE.Matrix4();
 const local = new THREE.Matrix4();
-const shape = new THREE.Matrix4();
-
-/** 디자인한 옷의 느낌을 보여 주는 등의 별무늬 */
-export function backStar(): THREE.Mesh {
-  const star = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 === 0 ? 0.16 : 0.07;
-    const t = Math.PI / 2 + (i * Math.PI) / 5;
-    star[i === 0 ? 'moveTo' : 'lineTo'](r * Math.cos(t), r * Math.sin(t));
-  }
-  const geometry = new THREE.ShapeGeometry(star).translate(0, 0.8, 0.16);
-  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xffd34d }));
-}
+const turn = new THREE.Matrix4();
+const view = new THREE.Matrix4();
+const frustum = new THREE.Frustum();
+const around = new THREE.Sphere();
+const center = new THREE.Vector3();

@@ -73,7 +73,7 @@ await check('닫힌 반, 없는 반, 잘못된 요청을 구분한다', async ()
   const code = await makeClass(url, names);
   for (const body of [
     { name: '하람', pin: '12a4' }, { name: '하람', pin: '12345' }, { name: '하람', pin: 1000 }, { pin: '1000' },
-    { name: '하람', pin: '1000', look: { hair: 99, shirt: 0 } }, '{', 'null', 'x'.repeat(5000),
+    { name: '하람', pin: '1000', look: { hair: 99, shirt: 0 } }, { name: '하람', pin: '1000', look: { style: 6 } }, { name: '하람', pin: '1000', look: null }, '{', 'null', 'x'.repeat(5000),
   ]) assert.equal((await enter(code, body)).status, 400, JSON.stringify(body).slice(0, 60));
 });
 

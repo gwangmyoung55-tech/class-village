@@ -10,7 +10,7 @@ import { pick, pickOnPlane, type Hit, type Ray } from '../shared/pick';
 import { Block, type PlotGrid } from '../shared/plotGrid';
 import type { Look, PlotSign } from '../shared/protocol';
 import { makeBlockAt, makeSolid, plotOrigin, RIVER, SPAWN, WORLD, type BlockAt } from '../shared/village';
-import { backStar, Characters } from './character';
+import { Characters } from './character';
 import { drawBlockArt } from './blockArt';
 import { BLOCK_COLORS } from './blockColors';
 import { BlockEffects } from './blockEffects';
@@ -178,11 +178,11 @@ export function createVillage(
   plots.forEach((_, i) => rebuild(i));
 
   const people = new Characters(MAX_STUDENTS);
-  const star = backStar();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const tags = new NameTags();
   let signs = plotSigns([]);
   const marker = targetMarker();
-  scene.add(people.object, star, tags.object, signs, marker.object);
+  scene.add(people.object, tags.object, signs, marker.object);
 
   /** 머리 위에 지붕이 있으면 카메라를 올려도 천장에 붙을 뿐이다 */
   const underRoof = ({ x, z }: Mover) => {
@@ -255,17 +255,14 @@ export function createVillage(
       confetti.update(dt, now);
       effects.update(dt);
       goalMark.update(dt);
-      star.position.set(now.x, 0, now.z);
-      star.rotation.y = -now.heading;
       const lift = buildLevel !== null && !underRoof(now) ? buildLevel + BUILD_VIEW : 0;
       const eye = follow.update(now, dt, blockAt, lift);
-      star.visible = !follow.insideHead;
       if (follow.insideHead) people.hideBody(me);
-      people.commit();
       camera.position.set(eye.x, eye.y, eye.z);
       // 캐릭터보다 조금 앞을 바라본다
       const view = follow.heading;
       camera.lookAt(now.x + Math.sin(view) * 0.5, 1.4 + Math.max(0, follow.lift - BUILD_VIEW) * 0.75, now.z - Math.cos(view) * 0.5);
+      people.commit(dt, calm.matches, camera);
       if (target) marker.pulse(time);
       const clock = performance.now();
       for (const p of [...others, { id: me, ...now }]) tags.place(p.id, p, camera.position, clock);

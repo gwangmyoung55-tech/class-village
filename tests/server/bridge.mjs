@@ -64,7 +64,7 @@ await check('다시 열리면 또 보탤 수 있고, 가진 것보다 많이 내
   await restart(`
     UPDATE info SET opening = opening + 1;
     UPDATE stock SET blocks = 4 WHERE student = 0;
-    INSERT INTO students SELECT 3, '지우', salt, pin, hair, shirt, x, z, heading, 0, NULL FROM students WHERE id = 0;
+    INSERT INTO students SELECT 3, '지우', salt, pin, hair, shirt, x, z, heading, 0, NULL, style, outfit FROM students WHERE id = 0;
     INSERT INTO stock (student, blocks, bait) VALUES (3, 20, 1)`);
   const a = await enter(codes[1], 0);
   assert.deepEqual(await stock(a), [4, 10]);

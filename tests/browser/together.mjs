@@ -110,11 +110,51 @@ await check('입장 화면에서 막히지 않는다', async () => {
   await page.keyboard.press('Tab');
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowRight');
-  assert.equal(await page.locator('input[name=hair]:checked').getAttribute('aria-label'), '검정');
+  await page.getByRole('radio', { name: '단발', checked: true }).waitFor();
   await page.context().setOffline(true);
   await page.locator('#pin-back').click();
   await page.getByRole('button', { name: '도윤', exact: true }).waitFor();
   await page.context().close();
+});
+
+await check('키보드로 고른 모습이 미리보기와 친구 화면에 보이고, 고른 것만 바뀐다', async () => {
+  const problems = [];
+  const code = await makeClass(server.url, names);
+  const [friend, page] = [await open(problems), await open(problems)];
+  await enter(friend, code, '도윤', pinOf(1));
+  await inGame(friend);
+  const lookOf = (id) => friend.evaluate((id) => window.__village.seen().people.find((p) => p.id === id)?.look, id);
+  const canvas = page.locator('#look-canvas');
+  await enter(page, code, '서아', '');
+  await page.keyboard.press('Tab');
+  // 앞서 빈 비밀번호로 Enter를 눌러 생긴 안내를 지운다
+  await page.evaluate(() => (document.querySelector('#pin-error').textContent = ''));
+  const before = await canvas.screenshot();
+  // 머리 모양: 긴 머리, 머리색: 금색, 옷: 원피스, 옷 색: 빨강
+  for (const steps of [5, 3, 3, 1]) {
+    await page.keyboard.press('Space');
+    for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Tab');
+  }
+  for (const name of ['긴 머리', '금색', '원피스', '빨강']) await page.getByRole('radio', { name, checked: true }).waitFor();
+  const front = await canvas.screenshot();
+  assert.ok(!front.equals(before), '고르면 미리보기가 바뀐다');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Enter');
+  await page.waitForTimeout(600);
+  assert.ok(!(await canvas.screenshot()).equals(front), '돌리면 다른 쪽이 보인다');
+  assert.equal(await page.locator('#pin-error').textContent(), '', '돌리는 단추로 들어가려 하지 않는다');
+  // 다른 별명으로 가면 앞에서 고른 것이 남지 않는다
+  await page.locator('#pin-back').click();
+  await page.getByRole('button', { name: '하람', exact: true }).click();
+  assert.equal(await page.locator('#pin-form input:checked').count(), 0);
+  await page.getByLabel('비밀번호').fill(pinOf(0));
+  await page.getByText('긴 머리', { exact: true }).click();
+  await page.getByRole('button', { name: '들어가기' }).click();
+  await inGame(page);
+  await sees(friend, 1);
+  assert.deepEqual(await lookOf(0), { style: 5, hair: 0, outfit: 0, shirt: 0 });
+  assert.deepEqual(problems, []);
+  for (const p of [friend, page]) await p.context().close();
 });
 
 await check('실시간 연결이 막혀도 이유를 알려 주고 돌아갈 수 있다', async () => {

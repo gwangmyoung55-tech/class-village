@@ -1,0 +1,67 @@
+#pin {
+  width: min(720px, calc(100vw - 32px));
+  scroll-padding-bottom: 96px;
+}
+/* 낮은 화면에서 고르는 동안에도 들어가기가 보인다 */
+#pin .buttons {
+  position: sticky;
+  bottom: -28px;
+  margin: 0 -32px -28px;
+  padding: 12px 32px 20px;
+  background: #ffffff;
+}
+.looks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin-bottom: 16px;
+}
+.looks > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.shapes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.shapes input {
+  position: absolute;
+  opacity: 0;
+}
+.shapes span {
+  display: block;
+  padding: 7px 13px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px #8a93a8;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.shapes input:checked + span {
+  background: #fff0c4;
+  box-shadow: 0 0 0 3px #27314a;
+}
+.shapes input:focus-visible + span {
+  outline: 4px solid #3f7fe0;
+  outline-offset: 3px;
+}
+#look-canvas {
+  width: 200px;
+  height: 250px;
+  border-radius: 16px;
+  background: linear-gradient(#cfeaf8 72%, #a9dc8f 72%);
+  cursor: grab;
+}
+.turns {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+.turns button {
+  min-height: 44px;
+  padding: 0 22px;
+}

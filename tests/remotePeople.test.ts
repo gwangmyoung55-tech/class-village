@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { RemotePeople } from '../src/client/remotePeople';
 import type { Person } from '../src/shared/protocol';
 
-const person = (id: number): Person => ({ id, name: `아이${id}`, look: { hair: 0, shirt: 0 }, x: 0, z: 0, heading: 0 });
+const person = (id: number): Person => ({ id, name: `아이${id}`, look: { style: 0, hair: 0, outfit: 0, shirt: 0 }, x: 0, z: 0, heading: 0 });
 let r: RemotePeople;
 beforeEach(() => {
   r = new RemotePeople();

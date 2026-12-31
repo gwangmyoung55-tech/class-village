@@ -1,12 +1,9 @@
-import { HAIRS, SHIRTS } from '../shared/looks';
-import type { Look } from '../shared/protocol';
 import { moveBetweenButtons } from './arrowButtons';
+import { LookPicker } from './lookPicker';
 
 export type Session = { code: string; token: string };
 type ClassInfo = { name: string; open: boolean; students: string[] };
 
-const HAIR_NAMES = ['갈색', '검정', '밤색', '금색'];
-const SHIRT_NAMES = ['파랑', '빨강', '초록', '주황', '보라', '청록', '분홍'];
 const DEVICE = 'village-device';
 const BUSY = '지금 접속이 너무 많아요. 1분 뒤에 다시 해 주세요.';
 const OFFLINE = '인터넷 연결을 확인하고 다시 해 주세요.';
@@ -18,6 +15,7 @@ export class Login {
   private code = '';
   private name = '';
   private info?: ClassInfo;
+  private readonly looks = new LookPicker(el<HTMLFormElement>('pin-form'));
 
   constructor(
     private readonly show: (screen: 'code' | 'names' | 'pin' | 'closed') => void,
@@ -28,8 +26,6 @@ export class Login {
     el('names-back').onclick = () => this.start();
     el('pin-back').onclick = () => this.chooseName(this.info!);
     el('name-list').onkeydown = moveBetweenButtons;
-    swatches('hair', HAIRS, HAIR_NAMES);
-    swatches('shirt', SHIRTS, SHIRT_NAMES);
   }
 
   start(): void {
@@ -94,6 +90,7 @@ export class Login {
     el('pin-error').textContent = '';
     el<HTMLFormElement>('pin-form').reset();
     this.show('pin');
+    this.looks.start();
     el('pin-input').focus();
   }
 
@@ -108,7 +105,7 @@ export class Login {
     try {
       const r = await fetch(`/api/class/${this.code}/enter`, {
         method: 'POST',
-        body: JSON.stringify({ name: this.name, pin: input.value, look: chosenLook(), device: deviceId() }),
+        body: JSON.stringify({ name: this.name, pin: input.value, look: this.looks.chosen(), device: deviceId() }),
       });
       if (r.ok) return this.onEnter({ code: this.code, token: (await r.json()).token });
       if (r.status === 403) return this.show('closed');
@@ -150,30 +147,4 @@ function deviceId(): string {
     localStorage.setItem(DEVICE, id);
   }
   return id;
-}
-
-/** 하나라도 고르지 않았으면 지난번 모습을 그대로 둔다. */
-function chosenLook(): Look | undefined {
-  const value = (name: string) =>
-    document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value;
-  const [hair, shirt] = [value('hair'), value('shirt')];
-  return hair && shirt ? { hair: Number(hair), shirt: Number(shirt) } : undefined;
-}
-
-function swatches(name: 'hair' | 'shirt', colors: number[], labels: string[]): void {
-  el(`${name}-colors`).append(
-    ...colors.map((color, i) => {
-      const label = document.createElement('label');
-      const input = document.createElement('input');
-      input.type = 'radio';
-      input.name = name;
-      input.value = String(i);
-      input.setAttribute('aria-label', labels[i]);
-      const chip = document.createElement('span');
-      chip.style.background = `#${color.toString(16).padStart(6, '0')}`;
-      label.title = labels[i];
-      label.append(input, chip);
-      return label;
-    }),
-  );
 }

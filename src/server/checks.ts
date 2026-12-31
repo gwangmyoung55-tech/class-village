@@ -1,7 +1,7 @@
 import { MAX_STUDENTS } from '../shared/constants';
 import { OPEN_MINUTES, PASSWORD_LENGTH, MAX_PROBLEMS, type ClassCommand, type DeskCommand } from '../shared/staff';
 import type { EnterRequest, NewClass } from './classObject';
-import { isLook } from '../shared/looks';
+import { isLookChoice } from '../shared/looks';
 import { UNITS } from '../shared/units';
 import { grade } from './quiz/grade';
 import type { Problem } from './quiz/problem';
@@ -24,7 +24,7 @@ export const isTyped = (v: unknown): v is string => typeof v === 'string' && v.l
 
 export function isEnter(v: unknown): v is EnterRequest {
   const { name, pin, look, device } = (v ?? {}) as Partial<EnterRequest>;
-  return isName(name) && isPin(pin) && (look === undefined || isLook(look)) && (device === undefined || isSecret(device));
+  return isName(name) && isPin(pin) && (look === undefined || isLookChoice(look)) && (device === undefined || isSecret(device));
 }
 
 export function isNewClass(v: unknown): v is NewClass {

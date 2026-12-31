@@ -4,7 +4,8 @@ import type { Mover } from './movement';
 import { inside, LAST_BLOCK, type Block } from './plotGrid';
 
 /** 색 번호. 실제 색은 화면 쪽에서 정한다. */
-export type Look = { hair: number; shirt: number };
+/** 머리 모양, 머리색, 옷, 옷 색의 번호 */
+export type Look = { style: number; hair: number; outfit: number; shirt: number };
 export type Person = Mover & { id: number; name: string; look: Look };
 export type Move = [id: number, x: number, z: number, heading: number];
 export type PlotSign = { index: number; name: string };

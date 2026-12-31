@@ -38,9 +38,22 @@
         <label class="field" for="pin-input">비밀번호</label>
         <input id="pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" />
         <p id="pin-error" class="error" role="alert"></p>
-        <p>모습을 바꾸고 싶으면 두 가지 색을 골라 주세요.</p>
-        <fieldset><legend>머리</legend><div id="hair-colors" class="colors"></div></fieldset>
-        <fieldset><legend>옷</legend><div id="shirt-colors" class="colors"></div></fieldset>
+        <p>바꾸고 싶은 것만 골라 주세요. 고르지 않은 것은 지난번 그대로예요.</p>
+        <div class="looks">
+          <div>
+            <fieldset><legend>머리 모양</legend><div id="style-choices" class="shapes"></div></fieldset>
+            <fieldset><legend>머리색</legend><div id="hair-choices" class="colors"></div></fieldset>
+            <fieldset><legend>옷</legend><div id="outfit-choices" class="shapes"></div></fieldset>
+            <fieldset><legend>옷 색</legend><div id="shirt-choices" class="colors"></div></fieldset>
+          </div>
+          <div id="look-preview">
+            <canvas id="look-canvas" role="img" aria-label="고른 모습 미리보기"></canvas>
+            <div class="turns">
+              <button type="button" id="turn-left" aria-label="왼쪽으로 돌리기">◀</button>
+              <button type="button" id="turn-right" aria-label="오른쪽으로 돌리기">▶</button>
+            </div>
+          </div>
+        </div>
         <div class="buttons">
           <button class="main">들어가기</button>
           <button type="button" id="pin-back">뒤로</button>
